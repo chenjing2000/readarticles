@@ -21,18 +21,27 @@ export function renderPlayback(playback) {
   const position = Number(playback.position) || 0;
   const duration = Number(playback.duration) || 0;
   const progress = byId("progress");
-  progress.disabled = playback.canSeek !== true;
+  const seekDisabled = playback.canSeek !== true;
+  if (progress.disabled !== seekDisabled) progress.disabled = seekDisabled;
   if (progress.disabled) seekDragging = false;
-  progress.max = String(Math.max(duration, 1));
+  const maximum = String(Math.max(duration, 1));
+  if (progress.max !== maximum) progress.max = maximum;
   if (!seekDragging) progress.value = String(Math.max(0, Math.min(position, Math.max(duration, 1))));
-  byId("playback-time").textContent =
-    formatSeconds(seekDragging ? progress.value : position) + " / " + formatSeconds(duration);
-  byId("article-play").disabled = playback.canPlay !== true;
+  const time = byId("playback-time");
+  const label = formatSeconds(seekDragging ? progress.value : position) + " / " + formatSeconds(duration);
+  if (time.textContent !== label) time.textContent = label;
   const playButton = byId("article-play");
-  playButton.querySelector("img").src = playback.state === "playing"
-    ? "icons/pause.svg" : "icons/play.svg";
-  playButton.setAttribute("aria-label", playback.state === "playing" ? "暂停文章音频" : "播放文章音频");
-  byId("article-stop").disabled = playback.isArticleActive !== true;
+  const playDisabled = playback.canPlay !== true;
+  if (playButton.disabled !== playDisabled) playButton.disabled = playDisabled;
+  const playing = playback.state === "playing";
+  const icon = playButton.querySelector("img");
+  const source = playing ? "icons/pause.svg" : "icons/play.svg";
+  if (icon.getAttribute("src") !== source) icon.src = source;
+  const action = playing ? "暂停文章音频" : "播放文章音频";
+  if (playButton.getAttribute("aria-label") !== action) playButton.setAttribute("aria-label", action);
+  const stopButton = byId("article-stop");
+  const stopDisabled = playback.isArticleActive !== true;
+  if (stopButton.disabled !== stopDisabled) stopButton.disabled = stopDisabled;
   paintScriptProgress(playback);
 }
 

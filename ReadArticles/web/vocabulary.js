@@ -104,7 +104,7 @@ function findWholeWord(text, source, target, from) {
   return -1;
 }
 
-export function matchVocabulary(text, entries) {
+function prepareVocabulary(entries) {
   const seen = new Set();
   const words = [];
   const add = (surface, owner) => {
@@ -124,6 +124,14 @@ export function matchVocabulary(text, entries) {
     if (!entry || typeof entry === "string" || !Array.isArray(entry.family)) continue;
     for (const form of entry.family) add(form, entry.word);
   }
+  return words;
+}
+
+export function matchVocabulary(text, entries) {
+  return matchPreparedVocabulary(text, prepareVocabulary(entries));
+}
+
+function matchPreparedVocabulary(text, words) {
   const result = [];
   const source = ordinalFold(text);
   let cursor = 0;
@@ -272,7 +280,7 @@ function paintRoundedHighlights() {
 export function refreshHighlights(recalculate) {
   if (recalculate) {
     matches = [];
-    const words = vocabulary;
+    const words = prepareVocabulary(vocabulary);
     if (getMode() === "script") {
       // Match the complete sentence, even when a vocabulary phrase crosses
       // two timed units. Range endpoints may sit in different text nodes.
@@ -288,7 +296,7 @@ export function refreshHighlights(recalculate) {
           parts.push({ node, start: source.length, length });
           source += node.textContent;
         }
-        for (const hit of matchVocabulary(source, words)) {
+        for (const hit of matchPreparedVocabulary(source, words)) {
           const begin = parts.find(p => hit.start >= p.start && hit.start < p.start + p.length);
           const endOffset = hit.start + hit.length;
           const end = parts.find(p => endOffset > p.start && endOffset <= p.start + p.length);
@@ -304,7 +312,7 @@ export function refreshHighlights(recalculate) {
       for (const sentence of byId("article-body").querySelectorAll(".sentence")) {
         for (const child of sentence.childNodes) {
           if (child.nodeType !== Node.TEXT_NODE || !child.textContent) continue;
-          for (const hit of matchVocabulary(child.textContent, words)) {
+          for (const hit of matchPreparedVocabulary(child.textContent, words)) {
             const range = document.createRange();
             range.setStart(child, hit.start);
             range.setEnd(child, hit.start + hit.length);

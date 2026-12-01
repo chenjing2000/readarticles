@@ -376,6 +376,50 @@ internal static class WebReaderChecks
                     dragState.GetProperty("blurred").GetBoolean() &&
                     dragState.GetProperty("stopped").GetBoolean());
 
+                // Stable playback controls must not rewrite unchanged DOM attributes.
+                Program.Check(EvaluateModule(browser, """
+                    (() => {
+                      const saved = getPlayback(), wasDragging = isSeekDragging();
+                      const progress = document.getElementById('progress');
+                      const time = document.getElementById('playback-time');
+                      const play = document.getElementById('article-play');
+                      const stop = document.getElementById('article-stop');
+                      const icon = play.querySelector('img');
+                      const observer = new MutationObserver(() => {});
+                      try {
+                        progress.dispatchEvent(new Event('blur'));
+                        const state = {position:42, duration:200, canSeek:true, canPlay:true,
+                          isArticleActive:true, state:'playing'};
+                        renderPlayback(state);
+                        for (const node of [progress, time, play, stop])
+                          observer.observe(node,{attributes:true,childList:true,characterData:true,subtree:true});
+                        renderPlayback({...state,position:42.5});
+                        if (observer.takeRecords().length!==0 || Number(progress.value)!==42.5 ||
+                            time.textContent!=='00:42 / 03:20' || play.disabled || stop.disabled ||
+                            icon.getAttribute('src')!=='icons/pause.svg') return false;
+                        renderPlayback({...state,position:43,state:'paused'});
+                        if (time.textContent!=='00:43 / 03:20' ||
+                            icon.getAttribute('src')!=='icons/play.svg' ||
+                            play.getAttribute('aria-label')!=='播放文章音频') return false;
+                        progress.dispatchEvent(new Event('pointerdown',{bubbles:true}));
+                        progress.value='90';
+                        renderPlayback({...state,position:50,state:'paused'});
+                        if (!isSeekDragging() || progress.value!=='90' || time.textContent!=='01:30 / 03:20')
+                          return false;
+                        renderPlayback({...state,position:0,duration:0,canSeek:false,canPlay:false,
+                          isArticleActive:false,state:'stopped'});
+                        return !isSeekDragging() && progress.disabled && progress.max==='1' &&
+                          progress.value==='0' && play.disabled && stop.disabled &&
+                          time.textContent==='00:00 / 00:00';
+                      } finally {
+                        observer.disconnect();
+                        progress.dispatchEvent(new Event('blur'));
+                        renderPlayback(saved);
+                        if (wasDragging) progress.dispatchEvent(new Event('pointerdown',{bubbles:true}));
+                      }
+                    })()
+                    """).GetBoolean());
+
                 // Selection-add anchors to the final fragment at +1px horizontally
                 // and +0px vertically, with edge-safe left/above fallbacks.
                 JsonElement selectionAction = EvaluateModule(browser, """
@@ -851,7 +895,9 @@ internal static class WebReaderChecks
                       const redundant = observer.takeRecords().length;
                       observer.disconnect();
                       const backward = widthAt(1.4), stopped = widthAt(1.8, false);
-                      return { start, middle, end, stopped, backward, redundant, exact };
+                      const restored = widthAt(1.8), reset = widthAt(1.8, false);
+                      return { start, middle, end, stopped, backward, redundant,
+                        exact:exact && restored===end && reset===0 };
                     })()
                     """);
                 if (sweep.ValueKind != JsonValueKind.Object ||
@@ -1259,6 +1305,30 @@ internal static class WebReaderChecks
                     .Select(x => x.GetString()).SequenceEqual(["went", "goes"]) &&
                     familyPassage.GetProperty("headings").EnumerateArray()
                     .Select(x => x.GetString()).SequenceEqual(["go"]));
+                // Two Passage fragments share one preparation per recalculation.
+                // Count family getter reads relative to one ordinary match, not wall-clock time.
+                Program.Check(EvaluateModule(browser, """
+                    (() => {
+                      let reads=0;
+                      const entry={word:'go', get family(){reads++;return ['went','goes'];}, meanings:[]};
+                      const original={word:'go',family:['went','goes'],meanings:[]};
+                      const snapshot=entry=>updateVocabulary({vocabulary:[entry],canWriteVocabulary:true});
+                      try {
+                        matchVocabulary('went goes',[entry]);
+                        const once=reads;
+                        reads=0;
+                        snapshot(entry);
+                        if (once===0 || reads!==once || matchedTexts('go').join('|')!=='went|goes') return false;
+                        reads=0;
+                        refreshHighlights(false);
+                        if (reads!==0) return false;
+                        refreshHighlights(true);
+                        if (reads!==once) return false;
+                        snapshot({word:'go',family:['went'],meanings:[]});
+                        return matchedTexts('go').join('|')==='went';
+                      } finally { snapshot(original); }
+                    })()
+                    """).GetBoolean());
                 Evaluate(browser, "document.querySelector('#vocabulary-list .word-row').click(); true");
                 WaitFor(() => Evaluate(browser, """
                     document.querySelectorAll('#vocabulary-list .word-row.selected').length === 1 &&
