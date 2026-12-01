@@ -164,15 +164,16 @@ public sealed class WebReaderBridge : IDisposable
             if (!TryMessageString(root, "requestId", out string? requestId) ||
                 !Guid.TryParse(requestId, out _))
                 return;
+            if (!TryMessageString(root, "sessionId", out string? actionSession) ||
+                actionSession != currentSessionId)
+                return;
             // Live drag frames carry absolute widths and are not durable edits.
             if (type != "dragPanelWidth" && !seenRequests.Add(requestId)) return;
 
-            bool currentSession = TryMessageString(root, "sessionId", out string? actionSession) &&
-                actionSession == currentSessionId;
             bool currentVocabulary = root.TryGetProperty("vocabularyRevision", out var revision) &&
                 revision.ValueKind == JsonValueKind.Number &&
                 revision.TryGetInt32(out int value) && value == vocabularyRevision;
-            if (!currentSession || !currentVocabulary)
+            if (type != "notificationDismiss" && !currentVocabulary)
             {
                 Post("actionResult", new { status = "stale" }, requestId);
                 return;
@@ -471,7 +472,6 @@ public sealed class WebReaderBridge : IDisposable
         // Playback failures continue to be surfaced by ReaderPlayback notifications.
         // "accepted" is not a false claim that a media file played successfully.
         Post("actionResult", new { status = "accepted" }, requestId);
-        SendPlayback();
     }
 
     private static string ResultName(VocabularyEditResult result) => result switch

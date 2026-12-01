@@ -165,6 +165,66 @@ internal static class LazyTreeChecks
                     expanded.Entries[0].IsPassage);
             });
         });
+        Program.Run("directory scan distinguishes cancellation, filtering and unreadable files", () =>
+        {
+            InTemporaryLibrary(root =>
+            {
+                var repository = new LibraryRepository();
+                string path = Path.Combine(root, "Article.json");
+                File.WriteAllText(path, """{"filetype":"passage"}""");
+                Directory.CreateDirectory(Path.Combine(root, "audio"));
+                File.WriteAllText(Path.Combine(root, "Malformed.json"), "{");
+                var initial = repository.ScanDirectoryLevel(root, root);
+                Program.Check(initial.IsComplete && initial.Entries.Count == 1 &&
+                    initial.Entries.Single().Name == "Article");
+                using (var blocker = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    var failed = repository.ScanDirectoryLevel(root, root);
+                    Program.Check(!failed.IsComplete && failed.Warnings.Count > 0);
+                }
+                using var cancellation = new System.Threading.CancellationTokenSource();
+                cancellation.Cancel();
+                try
+                {
+                    repository.ScanDirectoryLevel(root, root, cancellationToken: cancellation.Token);
+                    throw new Exception("Cancelled scan returned a snapshot.");
+                }
+                catch (OperationCanceledException) { }
+                Program.Check(repository.ScanDirectoryLevel(root, root).IsComplete);
+
+                // Use the existing filter seam: cancel during enumeration, not
+                // on a timer. More than one remaining directory proves the loop stops.
+                foreach (string name in new[] { "One", "Two", "Three" })
+                    Directory.CreateDirectory(Path.Combine(root, name));
+                using var duringScan = new System.Threading.CancellationTokenSource();
+                int visited = 0;
+                var cancelFilter = new ScanFilter(_ => { visited++; duringScan.Cancel(); });
+                try
+                {
+                    repository.ScanDirectoryLevel(root, root, cancelFilter, duringScan.Token);
+                    throw new Exception("Cancelled enumeration returned a snapshot.");
+                }
+                catch (OperationCanceledException) { }
+                Program.Check(visited == 1);
+
+                // Enumeration has supplied the directory name, but its attributes
+                // can no longer be read. This targets ShouldSkip, not JSON reading.
+                string vanished = Path.Combine(root, "Vanished");
+                Directory.CreateDirectory(vanished);
+                bool removed = false;
+                var removeFilter = new ScanFilter(name =>
+                {
+                    if (name != "Vanished") return;
+                    Directory.Delete(vanished);
+                    removed = true;
+                });
+                var partial = repository.ScanDirectoryLevel(root, root, removeFilter);
+                Program.Check(removed && !partial.IsComplete && partial.Warnings.Count > 0 &&
+                    partial.Entries.All(n => n.Name != "Vanished") &&
+                    partial.Entries.Any(n => n.Name == "One"));
+            });
+        });
+
         Program.Run("custom directory exclusions apply at root and every expanded level", () =>
         {
             InTemporaryLibrary(root =>
@@ -194,6 +254,15 @@ internal static class LazyTreeChecks
                 Program.Check(repository.Load(root, ReaderSettings.ParseExcludedFolders("")).Books.Count == 3);
             });
         });
+    }
+
+    private sealed class ScanFilter(Action<string> onEntry) : HashSet<string>, IReadOnlySet<string>
+    {
+        bool IReadOnlySet<string>.Contains(string item)
+        {
+            onEntry(item);
+            return false;
+        }
     }
 
     private static void InTemporaryLibrary(Action<string> test)

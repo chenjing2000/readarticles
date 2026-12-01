@@ -59,8 +59,13 @@ internal static class BackupChecks
 
                 var corruptFilesBefore = Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt");
                 File.WriteAllText(settingsPath, "{ invalid json");
+                string damagedHash = JsonFiles.Fingerprint(settingsPath);
+                string validBackupHash = JsonFiles.Fingerprint(backupPath);
                 var recovered = ReaderSettings.Load(out warning);
                 Program.Check(recovered.ForwardStep == 10 && recovered.Accent == "uk");
+                Program.Check(JsonFiles.Fingerprint(backupPath) == validBackupHash &&
+                    Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt")
+                        .Except(corruptFilesBefore).Any(copy => JsonFiles.Fingerprint(copy) == damagedHash));
                 Program.Check(warning != null && warning.Contains("已从最近一次有效备份恢复", StringComparison.Ordinal));
                 Program.Check(Directory.GetFiles(AppPaths.SettingsBackupDirectory, "*.bak").Length == 1);
                 foreach (string corrupt in Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt"))
@@ -70,6 +75,45 @@ internal static class BackupChecks
             {
                 RestoreFile(settingsPath, settingsBefore);
                 RestoreFile(backupPath, backupBefore);
+            }
+        });
+
+        Program.Run("blocked startup recovery retains original and verified backup", () =>
+        {
+            string path = ReaderSettings.PathName;
+            string backup = AppPaths.SettingsBackupFile;
+            byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            byte[]? oldBackup = File.Exists(backup) ? File.ReadAllBytes(backup) : null;
+            Directory.CreateDirectory(AppPaths.ConfigDirectory);
+            var priorCopies = Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt");
+            try
+            {
+                JsonFiles.WriteAtomic(backup, new ReaderSettings { ForwardStep = 19 });
+                File.WriteAllText(path, "{ corrupt");
+                string damaged = JsonFiles.Fingerprint(path);
+                string valid = JsonFiles.Fingerprint(backup);
+                ReaderSettings fallback;
+                using (var blocker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    fallback = ReaderSettings.Load(out var warning);
+                    Program.Check(warning is not null && fallback.ForwardStep == 4 &&
+                        JsonFiles.Fingerprint(path) == damaged && JsonFiles.Fingerprint(backup) == valid);
+                    Program.Check(Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt")
+                        .Except(priorCopies).Any(copy => JsonFiles.Fingerprint(copy) == damaged));
+                }
+                try { fallback.Save(); throw new Exception("Unconfirmed fallback was saved."); }
+                catch (IOException) { }
+                Program.Check(JsonFiles.Fingerprint(path) == damaged && JsonFiles.Fingerprint(backup) == valid);
+                var recovered = ReaderSettings.Load(out var recoveryWarning);
+                Program.Check(recoveryWarning is not null && recovered.ForwardStep == 19 &&
+                    JsonFiles.Fingerprint(path) == valid && JsonFiles.Fingerprint(backup) == valid);
+            }
+            finally
+            {
+                RestoreFile(path, old);
+                RestoreFile(backup, oldBackup);
+                foreach (string copy in Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt").Except(priorCopies))
+                    File.Delete(copy);
             }
         });
 
@@ -238,7 +282,8 @@ internal static class BackupChecks
                 string fingerprintTwo = repository.Save(source, versionTwo, loaded.Fingerprint);
                 string backup = BackupPath(source);
                 Program.Check(File.Exists(backup));
-                Program.Check(repository.Load(backup).Data.Words[0].Word == "alpha");
+                Program.Check(repository.Load(backup).Data.Words[0].Word == "alpha" &&
+                    JsonFiles.Fingerprint(backup) == loaded.Fingerprint);
 
                 var versionThree = new VocabularyData
                 {
@@ -248,7 +293,8 @@ internal static class BackupChecks
                     }
                 };
                 string fingerprintThree = repository.Save(source, versionThree, fingerprintTwo);
-                Program.Check(repository.Load(backup).Data.Words[0].Word == "beta");
+                Program.Check(repository.Load(backup).Data.Words[0].Word == "beta" &&
+                    JsonFiles.Fingerprint(backup) == fingerprintTwo);
                 Program.Check(Directory.GetFiles(backupRoot, "*.bak").Length == 1);
 
                 repository.RestoreLatestBackup(source, fingerprintThree);
@@ -257,10 +303,16 @@ internal static class BackupChecks
                 Program.Check(Directory.GetFiles(backupRoot, "*.bak").Length == 1);
 
                 File.WriteAllText(source, "{ invalid vocabulary");
+                string corruptFingerprint = JsonFiles.Fingerprint(source);
+                string validBackupFingerprint = JsonFiles.Fingerprint(backup);
                 repository.RestoreLatestBackup(source, null);
                 Program.Check(repository.Load(source).Data.Words[0].Word == "gamma");
                 Program.Check(repository.Load(backup).Data.Words[0].Word == "gamma");
-                Program.Check(Directory.GetFiles(root, "*.corrupt").Length == 1);
+                Program.Check(JsonFiles.Fingerprint(source) == validBackupFingerprint &&
+                    JsonFiles.Fingerprint(backup) == validBackupFingerprint);
+                string[] recoveryCopies = Directory.GetFiles(root, "*.corrupt");
+                Program.Check(recoveryCopies.Length == 1 &&
+                    JsonFiles.Fingerprint(recoveryCopies[0]) == corruptFingerprint);
             }
             finally
             {
@@ -324,6 +376,80 @@ internal static class BackupChecks
             }
         });
 
+        Program.Run("restore rejects changed source or backup versions before replacement", () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "ReadArticles-restore-version-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                string source = Path.Combine(root, "source.json");
+                string backup = Path.Combine(root, "source.bak");
+                File.WriteAllText(source, """{"version":2}""");
+                File.WriteAllText(backup, """{"version":1}""");
+                string sourceHash = JsonFiles.Fingerprint(source);
+                string backupHash = JsonFiles.Fingerprint(backup);
+                try
+                {
+                    BackupFiles.CreateVerifiedBackup(source, backup, backupHash);
+                    throw new Exception("Unexpected source was backed up.");
+                }
+                catch (IOException) { }
+                Program.Check(JsonFiles.Fingerprint(source) == sourceHash &&
+                    JsonFiles.Fingerprint(backup) == backupHash &&
+                    Directory.GetFiles(root, "*.tmp").Length == 0);
+                // A changed source must not be accepted even for a new recovery copy.
+                string recovery = Path.Combine(root, "source.corrupt");
+                try
+                {
+                    BackupFiles.CreateVerifiedBackup(source, recovery, backupHash);
+                    throw new Exception("Unexpected recovery source was copied.");
+                }
+                catch (IOException) { }
+                Program.Check(!File.Exists(recovery) && JsonFiles.Fingerprint(source) == sourceHash &&
+                    JsonFiles.Fingerprint(backup) == backupHash &&
+                    Directory.GetFiles(root, "*.tmp").Length == 0);
+                foreach (bool changeSource in new[] { true, false })
+                {
+                    string changed = changeSource ? source : backup;
+                    byte[] original = File.ReadAllBytes(changed);
+                    File.WriteAllText(changed, """{"version":3}""");
+                    string beforeSource = JsonFiles.Fingerprint(source);
+                    string beforeBackup = JsonFiles.Fingerprint(backup);
+                    try
+                    {
+                        BackupFiles.RestoreLatestBackup(source, backup, sourceHash, backupHash);
+                        throw new Exception("Unvalidated file version was restored.");
+                    }
+                    catch (IOException) { }
+                    Program.Check(JsonFiles.Fingerprint(source) == beforeSource &&
+                        JsonFiles.Fingerprint(backup) == beforeBackup &&
+                        Directory.GetFiles(root, "*.tmp").Length == 0);
+                    File.WriteAllBytes(changed, original);
+                }
+                // The source was expected to be absent, but appeared before commit.
+                try
+                {
+                    BackupFiles.RestoreLatestBackup(source, backup, null, backupHash);
+                    throw new Exception("Unexpected source was overwritten.");
+                }
+                catch (IOException) { }
+                Program.Check(JsonFiles.Fingerprint(source) == sourceHash &&
+                    JsonFiles.Fingerprint(backup) == backupHash);
+
+                string newPath = Path.Combine(root, "new.json");
+                try
+                {
+                    JsonFiles.WriteAtomic(newPath, new { version = 1 },
+                        beforeCommit: () => File.WriteAllText(newPath, """{"version":2}"""), overwrite: false);
+                    throw new Exception("Concurrent file creation was overwritten.");
+                }
+                catch (IOException) { }
+                Program.Check(File.ReadAllText(newPath) == """{"version":2}""" &&
+                    Directory.GetFiles(root, "*.tmp").Length == 0);
+            }
+            finally { Directory.Delete(root, true); }
+        });
+
         Program.Run("failed restore rolls the previous valid backup back without changing source", () =>
         {
             string root = Path.Combine(Path.GetTempPath(), "ReadArticles-restore-rollback-" + Guid.NewGuid().ToString("N"));
@@ -339,7 +465,7 @@ internal static class BackupChecks
                 bool failed = false;
                 using (var blocker = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    try { BackupFiles.RestoreLatestBackup(source, backup); }
+                    try { BackupFiles.RestoreLatestBackup(source, backup, sourceBefore, backupBefore); }
                     catch (IOException) { failed = true; }
                     catch (UnauthorizedAccessException) { failed = true; }
                 }

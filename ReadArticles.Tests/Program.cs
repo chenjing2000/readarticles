@@ -50,8 +50,8 @@ internal static class Program
                 {
                     IconChecks.Run();
                     ReaderControlsChecks.Run();
-                    BackupChecks.Run();
                 }
+                BackupChecks.Run();
                 break;
             case "--rendering-only": WebReaderChecks.RunBrowser(); WebViewScriptBridgeChecks.Run(); break;
             case "--audio-only": AudioChecks.Run(); RealMediaChecks.Run(); break;

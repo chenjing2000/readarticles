@@ -206,7 +206,7 @@ function measureScriptGeometry() {
         segments.push({ element: rect, width: line.width, trailingGap: 0, painted: 0 });
       }
       scriptGeometry.push({
-        start, end, segments, width: segments.reduce((total, line) => total + line.width, 0)
+        start, end, segments, progress: 0, width: segments.reduce((total, line) => total + line.width, 0)
       });
       previous = { span: unit, rect: lineRects.at(-1), segment: segments.at(-1) };
     }
@@ -222,6 +222,8 @@ export function paintScriptProgress(playback) {
   for (const unit of scriptGeometry) {
     const progress = active && Number.isFinite(seconds)
       ? Math.max(0, Math.min(1, (seconds - unit.start) / (unit.end - unit.start))) : 0;
+    if (unit.progress === progress) continue;
+    unit.progress = progress;
     let remaining = progress * unit.width;
     for (const segment of unit.segments) {
       const painted = Math.max(0, Math.min(segment.width, remaining))

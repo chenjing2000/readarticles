@@ -148,6 +148,52 @@ internal static class ReaderControlsChecks
             finally { Restore(path, old); }
         });
 
+        Program.Run("uncommitted startup library does not replace saved selection", () =>
+        {
+            string path = ReaderSettings.PathName;
+            string backup = AppPaths.SettingsBackupFile;
+            byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            byte[]? oldBackup = File.Exists(backup) ? File.ReadAllBytes(backup) : null;
+            string missing = Path.Combine(Path.GetTempPath(), "ReadArticles-missing-" + Guid.NewGuid().ToString("N"));
+            ReadArticles.MainWindow? window = null;
+            try
+            {
+                JsonFiles.WriteAtomic(path, new ReaderSettings { Library = TestData.LibraryRoot });
+                window = new ReadArticles.MainWindow();
+                var pending = window.RestoreContentAsync();
+                // No dispatcher pump: the background discovery cannot commit.
+                Program.Check(window.ViewModel.LibraryRoot is null);
+                window.Close();
+                window = null;
+                WpfTestHelpers.Wait(() => pending.IsCompleted);
+                Program.Check(!pending.GetAwaiter().GetResult() &&
+                    ReaderSettings.Load(out _).Library == TestData.LibraryRoot);
+
+                JsonFiles.WriteAtomic(path, new ReaderSettings { Library = missing });
+                window = new ReadArticles.MainWindow();
+                var failed = window.RestoreContentAsync();
+                WpfTestHelpers.Wait(() => failed.IsCompleted);
+                Program.Check(!failed.GetAwaiter().GetResult() && window.ViewModel.LibraryRoot is null);
+                var draft = ReaderSettings.Load(out _);
+                draft.ForwardStep = 12;
+                var apply = typeof(ReadArticles.MainWindow).GetMethod("ApplyDialogSettings",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                object?[] args = [draft, null];
+                Program.Check((bool)apply.Invoke(window, args)!);
+                ((Task)args[1]!).GetAwaiter().GetResult();
+                window.Close();
+                window = null;
+                var saved = ReaderSettings.Load(out _);
+                Program.Check(saved.Library == missing && saved.ForwardStep == 12);
+            }
+            finally
+            {
+                window?.Close();
+                Restore(path, old);
+                Restore(backup, oldBackup);
+            }
+        });
+
         Program.Run("native settings persist only in exe-adjacent userdata config", () =>
         {
             string path = ReaderSettings.PathName;

@@ -22,7 +22,6 @@ public partial class MainWindow
         }
         else
             ViewModel.SeekArticleRelative(e.Key == Key.Left);
-        webReaderBridge?.SendPlayback();
     }
 
     private void PlaybackShortcutKeyUp(object sender, KeyEventArgs e)

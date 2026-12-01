@@ -58,7 +58,7 @@ A standalone file named `vocabulary.json` can be selected through the vocabulary
 
 Authors use the optional `family` array for article-attested surface forms differing from its `word`; the runtime validates the list structure, not attestation. It may be omitted or empty; invalid or duplicate forms are rejected. Both Passage and Script match explicitly listed forms to the canonical headword without changing pronunciation filenames or the right-side vocabulary display.
 
-Import replaces the active article's word list and saves the result to its matching companion file; it is not a merge operation. Moving or deleting words also saves that companion. If the file has changed externally since loading, the save is rejected: reopen the article before editing again. Malformed vocabulary does not block passage reading, but overwriting that malformed companion is disabled until it is repaired and reopened.
+Import replaces the active article's word list and saves the result to its matching companion file; it is not a merge operation. Moving or deleting words also saves that companion. If the file has changed externally since loading, the save is rejected: reopen the article before editing again. Malformed or inaccessible vocabulary does not block passage reading, but overwriting that companion is disabled until it is repaired or accessible and reopened. Only a confirmed missing companion permits creating an empty vocabulary. Recovery checks the same validated source and backup fingerprints through staging and before replacement.
 
 See the [passage skill](skills/passage_segment/SKILL.md) and [vocabulary skill](Vocabulary-Preparation.md) for the exact JSON structures.
 
@@ -105,7 +105,7 @@ The application first enumerates only the library root's immediate child directo
 
 The explicit Refresh Library button reopens the committed root using the current exclusions, resets the reading workspace and both audio channels, and starts with a collapsed tree. A missing root clears the persisted library selection and disables refresh; other root access failures clear the tree and reading workspace but retain the path for retry. Failed selection of a different library still retains the previous workspace.
 
-Collapsing invalidates pending scans; reopening refreshes that directory. When a refresh fails, the last successful snapshot is retained where available and a warning is shown. Navigation excludes the files and folders described in [Excluded branches and safe paths](#5-excluded-branches-and-safe-paths); there is no recursive pre-scan.
+Collapsing invalidates pending scans and requests cooperative cancellation between directory entries; reopening refreshes that directory. An already blocked filesystem call may finish before cancellation is observed. When a refresh fails, the last successful snapshot is retained where available and a warning is shown. Navigation excludes the files and folders described in [Excluded branches and safe paths](#5-excluded-branches-and-safe-paths); there is no recursive pre-scan.
 
 ## Optional Script reading companion
 

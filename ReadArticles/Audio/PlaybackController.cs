@@ -34,6 +34,7 @@ public sealed class PlaybackController
     {
         if (State == PlaybackState.Stopped || !IsOpen || Duration <= TimeSpan.Zero) return;
         player.Position = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, Duration.TotalSeconds));
+        Changed?.Invoke();
     }
 
     public void Play(AudioItem item, string owner)

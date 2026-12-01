@@ -5,19 +5,18 @@ namespace ReadArticles.Infrastructure;
 
 public static class BackupFiles
 {
-    public static void CreateVerifiedBackup(string sourcePath, string backupPath)
+    public static void CreateVerifiedBackup(string sourcePath, string backupPath, string? expectedFingerprint = null)
     {
         string source = Path.GetFullPath(sourcePath);
         string backup = Path.GetFullPath(backupPath);
-        if (!File.Exists(source))
-            throw new FileNotFoundException("备份源文件不存在。", source);
-
         string directory = Path.GetDirectoryName(backup)!;
         Directory.CreateDirectory(directory);
         string temporary = Path.Combine(directory, "." + Path.GetFileName(backup) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             byte[] sourceBefore = SHA256.HashData(File.ReadAllBytes(source));
+            if (expectedFingerprint is not null && Convert.ToHexString(sourceBefore) != expectedFingerprint)
+                throw new IOException("备份源文件版本已变化，未执行备份。");
             using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -39,13 +38,11 @@ public static class BackupFiles
         }
     }
 
-    public static void RestoreLatestBackup(string sourcePath, string backupPath, bool keepExistingBackup = false)
+    public static void RestoreLatestBackup(string sourcePath, string backupPath,
+        string? expectedSourceFingerprint, string expectedBackupFingerprint, bool keepExistingBackup = false)
     {
         string source = Path.GetFullPath(sourcePath);
         string backup = Path.GetFullPath(backupPath);
-        if (!File.Exists(backup))
-            throw new FileNotFoundException("没有可恢复的备份文件。", backup);
-
         string sourceDirectory = Path.GetDirectoryName(source)!;
         string backupDirectory = Path.GetDirectoryName(backup)!;
         Directory.CreateDirectory(sourceDirectory);
@@ -61,16 +58,19 @@ public static class BackupFiles
         try
         {
             // Stage and validate recovery input before any destructive rename.
-            string backupFingerprint = JsonFiles.Fingerprint(backup);
+            string backupFingerprint = expectedBackupFingerprint;
+            string? sourceFingerprint = expectedSourceFingerprint;
+            if (JsonFiles.FingerprintIfExists(source) != sourceFingerprint ||
+                JsonFiles.Fingerprint(backup) != backupFingerprint)
+                throw new IOException("源文件或备份版本已变化，未执行恢复。");
             CopyAndVerify(backup, restoreTemporary, backupFingerprint);
-            string? sourceFingerprint = File.Exists(source) ? JsonFiles.Fingerprint(source) : null;
             if (sourceFingerprint is not null && !keepExistingBackup)
             {
                 CopyAndVerify(source, currentTemporary, sourceFingerprint);
                 CopyAndVerify(backup, previousTemporary, backupFingerprint);
             }
 
-            if ((File.Exists(source) ? JsonFiles.Fingerprint(source) : null) != sourceFingerprint ||
+            if (JsonFiles.FingerprintIfExists(source) != sourceFingerprint ||
                 JsonFiles.Fingerprint(backup) != backupFingerprint)
                 throw new IOException("文件在恢复准备期间发生变化，未执行恢复。");
 
@@ -80,7 +80,7 @@ public static class BackupFiles
 
             try
             {
-                File.Move(restoreTemporary, source, true);
+                File.Move(restoreTemporary, source, sourceFingerprint is not null);
                 committed = true;
                 safeToClean = true;
             }

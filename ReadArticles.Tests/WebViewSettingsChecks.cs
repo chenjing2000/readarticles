@@ -69,6 +69,16 @@ internal static class WebViewSettingsChecks
                 var seen = (HashSet<string>)typeof(WebReaderBridge)
                     .GetField("seenRequests", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(bridge)!;
                 int count = seen.Count;
+                string oldRequest = Guid.NewGuid().ToString("D");
+                Highlight(true, page, "stale-session", oldRequest);
+                Program.Check(!window.ViewModel.HighlightsVisible && seen.Count == count);
+                Highlight(true, page, session, oldRequest);
+                Program.Check(window.ViewModel.HighlightsVisible && seen.Count == count + 1);
+                Highlight(false, page, session, oldRequest);
+                Program.Check(window.ViewModel.HighlightsVisible);
+                Highlight(false, page, session, Guid.NewGuid().ToString("D"));
+                Program.Check(!window.ViewModel.HighlightsVisible);
+                count = seen.Count;
                 for (int i = 0; i < 100; i++)
                     bridge.Receive(JsonSerializer.Serialize(new
                     {
@@ -77,8 +87,31 @@ internal static class WebViewSettingsChecks
                         payload = new { width = 300 }
                     }));
                 Program.Check(seen.Count == count);
+                // A notification's identity does not depend on the vocabulary revision.
+                var notice = window.ViewModel.Notifications.Publish("notice", "Close", NotificationSeverity.Info)!;
+                var next = window.ViewModel.Notifications.Publish("next", "Next", NotificationSeverity.Info)!;
+                typeof(WebReaderBridge).GetField("vocabularyRevision", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(bridge, 1);
+                void Dismiss(long id, string sessionId, string requestId) =>
+                    bridge.Receive(JsonSerializer.Serialize(new
+                    {
+                        version = 1, type = "notificationDismiss", pageId = page, sessionId, requestId,
+                        vocabularyRevision = 0, payload = new { id }
+                    }));
+                Dismiss(notice.Id, "stale-session", Guid.NewGuid().ToString("D"));
+                Dismiss(0, session, Guid.NewGuid().ToString("D"));
+                Program.Check(window.ViewModel.Notifications.Messages.Count == 2);
+                string dismissRequest = Guid.NewGuid().ToString("D");
+                Dismiss(notice.Id, session, dismissRequest);
+                Dismiss(next.Id, session, dismissRequest);
+                Program.Check(window.ViewModel.Notifications.Messages.Single().Id == next.Id);
+                // Prove the same valid message works before the failure.
+                Highlight(true, page, session, Guid.NewGuid().ToString("D"), revision: 1);
+                Program.Check(window.ViewModel.HighlightsVisible);
+                Highlight(false, page, session, Guid.NewGuid().ToString("D"), revision: 1);
+                Program.Check(!window.ViewModel.HighlightsVisible);
                 host.Fail("test failure");
-                Highlight(true, page, session, Guid.NewGuid().ToString("D"));
+                Highlight(true, page, session, Guid.NewGuid().ToString("D"), revision: 1);
                 Program.Check(!window.ViewModel.HighlightsVisible && host.IsUnavailable);
             }
             finally { window.Close(); }
@@ -173,6 +206,53 @@ internal static class WebViewSettingsChecks
                 Program.Check(second.GetProperty("visible")[0].GetProperty("id").GetInt64() == posted[3].Id);
             }
             finally { window.Close(); }
+        });
+
+        Program.Run("failed settings load cannot overwrite a later accessible configuration", () =>
+        {
+            string path = ReaderSettings.PathName;
+            string backup = AppPaths.SettingsBackupFile;
+            byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            byte[]? oldBackup = File.Exists(backup) ? File.ReadAllBytes(backup) : null;
+            ReadArticles.MainWindow? window = null;
+            try
+            {
+                JsonFiles.WriteAtomic(path, new ReaderSettings { ForwardStep = 13, Library = TestData.LibraryRoot });
+                ReaderSettings fallback;
+                using (var blocker = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    fallback = ReaderSettings.Load(out var warning);
+                    Program.Check(warning is not null && fallback.ForwardStep == 4);
+                    window = new ReadArticles.MainWindow();
+                }
+
+                JsonFiles.WriteAtomic(path, new ReaderSettings { ForwardStep = 21, Library = TestData.LibraryRoot });
+                string before = JsonFiles.Fingerprint(path);
+                string? backupBefore = File.Exists(backup) ? JsonFiles.Fingerprint(backup) : null;
+                foreach (var draft in new[] { fallback, fallback.Copy() })
+                {
+                    try { draft.Save(); throw new Exception("Memory defaults were saved after an unsuccessful load."); }
+                    catch (IOException) { }
+                }
+                Program.Check(window.ViewModel.OpenLibrary(TestData.LibraryRoot));
+                window.Close();
+                window = null;
+                Program.Check(JsonFiles.Fingerprint(path) == before &&
+                    (File.Exists(backup) ? JsonFiles.Fingerprint(backup) : null) == backupBefore);
+
+                // A fresh successful load restores ordinary persistence.
+                var reopened = ReaderSettings.Load(out var reopenedWarning);
+                Program.Check(reopenedWarning is null && reopened.ForwardStep == 21);
+                reopened.ForwardStep = 22;
+                reopened.Save();
+                Program.Check(ReaderSettings.Load(out _).ForwardStep == 22);
+            }
+            finally
+            {
+                window?.Close();
+                Restore(path, old);
+                Restore(backup, oldBackup);
+            }
         });
 
         Program.Run("current structured settings normalize values and keep pane widths session-only", () =>

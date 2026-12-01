@@ -113,6 +113,46 @@ internal static class ContentChecks
             }
             Program.Check(ReferenceEquals(previous, workspace.Article));
         });
+        RunCopyTest("missing companion permits creation but inaccessible companion blocks writes", (root, passage) =>
+        {
+            string path = Path.ChangeExtension(passage, ".vocabulary.json");
+            File.Delete(path);
+            var repository = new VocabularyRepository(_ => Path.Combine(root, "backup.bak"));
+            var missing = repository.Load(path);
+            Program.Check(missing.CanWrite && missing.Fingerprint is null);
+            repository.Save(path, new VocabularyData(), null);
+            string before = JsonFiles.Fingerprint(path);
+            using (var blocker = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var article = new ArticleRepository().Load(passage);
+                Program.Check(!article.Vocabulary.CanWrite && article.Warnings.Count > 0);
+                try
+                {
+                    repository.Save(path, new VocabularyData(), null);
+                    throw new Exception("Locked vocabulary was overwritten.");
+                }
+                catch (IOException) { }
+            }
+            Program.Check(JsonFiles.Fingerprint(path) == before);
+            File.Delete(path);
+            Directory.CreateDirectory(path);
+            var invalid = new ArticleRepository().Load(passage);
+            Program.Check(!invalid.Vocabulary.CanWrite && invalid.Warnings.Count > 0);
+            Directory.Delete(path);
+
+            string scriptPath = ArticleRepository.ScriptPathFor(passage);
+            File.Delete(scriptPath);
+            var workspace = new ReaderWorkspace();
+            workspace.CommitArticle(new ArticleRepository().Load(passage));
+            Program.Check(workspace.PrepareScript() is null);
+            File.WriteAllText(scriptPath, "{}");
+            using (var blocker = new FileStream(scriptPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                try { workspace.PrepareScript(); throw new Exception("Locked Script was treated as missing."); }
+                catch (IOException) { }
+            }
+            Program.Check(!workspace.IsScriptMode && workspace.Script is null);
+        });
         RunCopyTest("bad optional vocabulary preserves readable article and blocks overwrite", (root, passage) =>
         {
             File.WriteAllText(Path.Combine(root, "Test.vocabulary.json"), "broken");

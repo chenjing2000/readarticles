@@ -46,8 +46,8 @@ public partial class MainWindow
     private bool SaveSettings(bool showDialogOnFailure = false)
     {
         if (!persistSettings) return true;
+        if (!settings.CanPersist) return false;
 
-        settings.Library = ViewModel.LibraryRoot;
         try
         {
             settings.Save();
@@ -68,7 +68,10 @@ public partial class MainWindow
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ViewModel.LibraryRoot))
+        {
+            settings.Library = ViewModel.LibraryRoot;
             SaveSettings();
+        }
     }
 
     // One layout authority for both splitters. The center absorbs changes
@@ -114,10 +117,12 @@ public partial class MainWindow
     private bool ApplyDialogSettings(ReaderSettings edited, out Task refresh)
     {
         refresh = Task.CompletedTask;
-        edited.Library = ViewModel.LibraryRoot;
+        edited.Library = settings.Library;
         HashSet<string> excluded;
         try
         {
+            if (persistSettings && !settings.CanPersist)
+                throw new IOException("本次启动未能确认磁盘配置，请重新启动后再保存。");
             excluded = persistSettings ? edited.Save() : edited.Normalize();
         }
         catch (ArgumentException error)

@@ -63,7 +63,7 @@ export function completeVocabularyRequest(message) {
         selectedWord = vocabulary[index].word;
       }
     }
-    renderVocabulary(vocabulary);
+    updateSelectedRows();
     refreshHighlights(false);
   }
   // C# owns all user-visible operation notifications.
@@ -104,7 +104,7 @@ function findWholeWord(text, source, target, from) {
   return -1;
 }
 
-export function matchVocabulary(text, entries) {
+function prepareVocabulary(entries) {
   const seen = new Set();
   const words = [];
   const add = (surface, owner) => {
@@ -124,6 +124,14 @@ export function matchVocabulary(text, entries) {
     if (!entry || typeof entry === "string" || !Array.isArray(entry.family)) continue;
     for (const form of entry.family) add(form, entry.word);
   }
+  return words;
+}
+
+export function matchVocabulary(text, entries) {
+  return matchPreparedVocabulary(text, prepareVocabulary(entries));
+}
+
+function matchPreparedVocabulary(text, words) {
   const result = [];
   const source = ordinalFold(text);
   let cursor = 0;
@@ -154,8 +162,8 @@ function renderVocabulary(words) {
   words.forEach((word, index) => {
     const row = element("article", "word-row");
     row.dataset.word = word.word;
-    if (selectedIndex === index)
-      row.classList.add("selected");
+    row.classList.toggle("selected", selectedIndex === index);
+    row.setAttribute("aria-pressed", String(selectedIndex === index));
     row.tabIndex = 0;
     row.setAttribute("role", "button");
     row.setAttribute("aria-label", "定位词汇 " + word.word);
@@ -272,7 +280,7 @@ function paintRoundedHighlights() {
 export function refreshHighlights(recalculate) {
   if (recalculate) {
     matches = [];
-    const words = vocabulary;
+    const words = prepareVocabulary(vocabulary);
     if (getMode() === "script") {
       // Match the complete sentence, even when a vocabulary phrase crosses
       // two timed units. Range endpoints may sit in different text nodes.
@@ -288,7 +296,7 @@ export function refreshHighlights(recalculate) {
           parts.push({ node, start: source.length, length });
           source += node.textContent;
         }
-        for (const hit of matchVocabulary(source, words)) {
+        for (const hit of matchPreparedVocabulary(source, words)) {
           const begin = parts.find(p => hit.start >= p.start && hit.start < p.start + p.length);
           const endOffset = hit.start + hit.length;
           const end = parts.find(p => endOffset > p.start && endOffset <= p.start + p.length);
@@ -304,7 +312,7 @@ export function refreshHighlights(recalculate) {
       for (const sentence of byId("article-body").querySelectorAll(".sentence")) {
         for (const child of sentence.childNodes) {
           if (child.nodeType !== Node.TEXT_NODE || !child.textContent) continue;
-          for (const hit of matchVocabulary(child.textContent, words)) {
+          for (const hit of matchPreparedVocabulary(child.textContent, words)) {
             const range = document.createRange();
             range.setStart(child, hit.start);
             range.setEnd(child, hit.start + hit.length);
@@ -321,14 +329,18 @@ export function refreshHighlights(recalculate) {
   scheduleHighlightGeometry();
 }
 
-function focusVocabulary(word, index) {
-  selectedWord = word;
-  selectedIndex = index;
-  for (const row of byId("vocabulary-list").querySelectorAll(".word-row")) {
-    const selected = ordinalFold(row.dataset.word ?? "") === ordinalFold(word);
+function updateSelectedRows() {
+  for (const [index, row] of Array.from(byId("vocabulary-list").children).entries()) {
+    const selected = index === selectedIndex;
     row.classList.toggle("selected", selected);
     row.setAttribute("aria-pressed", String(selected));
   }
+}
+
+function focusVocabulary(word, index) {
+  selectedWord = word;
+  selectedIndex = index;
+  updateSelectedRows();
   refreshHighlights(false);
   updateEditControls();
   const first = matches.find(match => ordinalFold(match.word) === ordinalFold(word));

@@ -162,10 +162,7 @@ public sealed class LibraryNavigation
         try
         {
             DirectoryScanResult result = await Task.Run(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                return libraryRepository.ScanDirectoryLevel(node.DirectoryPath, node.BookRoot, filter);
-            }, token);
+                libraryRepository.ScanDirectoryLevel(node.DirectoryPath, node.BookRoot, filter, token), token);
 
             await ui.InvokeAsync(() =>
             {

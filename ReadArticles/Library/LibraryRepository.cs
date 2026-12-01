@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using ReadArticles.Models;
 using ReadArticles.Infrastructure;
 
@@ -31,9 +32,9 @@ public sealed class LibraryRepository
         {
             foreach (var child in Directory.EnumerateDirectories(absolute))
             {
-                if ((excludedFolders ?? DefaultExclusions).Contains(Path.GetFileName(child)) || ShouldSkip(child, warnings)) continue;
                 try
                 {
+                    if ((excludedFolders ?? DefaultExclusions).Contains(Path.GetFileName(child)) || ShouldSkip(child)) continue;
                     if (!File.Exists(Path.Combine(child, "book.json"))) continue;
                     books.Add(new NavigationNode(Path.GetFileName(child), child, null,
                         Array.Empty<NavigationNode>(), child));
@@ -56,8 +57,9 @@ public sealed class LibraryRepository
     }
 
     public DirectoryScanResult ScanDirectoryLevel(string directory, string bookRoot,
-        IReadOnlySet<string>? excludedFolders = null)
+        IReadOnlySet<string>? excludedFolders = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nodes = new List<NavigationNode>();
         var warnings = new List<string>();
         bool complete = true;
@@ -66,12 +68,14 @@ public sealed class LibraryRepository
         {
             foreach (var file in Directory.EnumerateFiles(directory))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!IsJsonFile(file)) continue;
-                if (ShouldSkip(file, warnings)) continue;
                 // Never traverse descendants here. Only direct JSON files whose
                 // top-level filetype is exactly "passage" become tree leaves.
                 try
                 {
+                    if (ShouldSkip(file)) continue;
+                    cancellationToken.ThrowIfCancellationRequested();
                     using var stream = File.OpenRead(file);
                     using var json = JsonDocument.Parse(stream);
                     if (json.RootElement.ValueKind != JsonValueKind.Object ||
@@ -103,14 +107,16 @@ public sealed class LibraryRepository
         {
             foreach (var child in Directory.EnumerateDirectories(directory))
             {
-                if ((excludedFolders ?? DefaultExclusions).Contains(Path.GetFileName(child)) || ShouldSkip(child, warnings)) continue;
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
+                    if ((excludedFolders ?? DefaultExclusions).Contains(Path.GetFileName(child)) || ShouldSkip(child)) continue;
                     nodes.Add(new NavigationNode(Path.GetFileName(child), bookRoot,
                         null, Array.Empty<NavigationNode>(), Path.GetFullPath(child)));
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
+                    complete = false;
                     warnings.Add("某个子目录无法读取。");
                 }
             }
@@ -120,6 +126,7 @@ public sealed class LibraryRepository
             complete = false;
             warnings.Add("当前目录的子目录列表未能完整读取。");
         }
+        cancellationToken.ThrowIfCancellationRequested();
         var ordered = nodes.OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(n => n.IsPassage).ToList();
         return new DirectoryScanResult(ordered, warnings, complete);
@@ -128,22 +135,14 @@ public sealed class LibraryRepository
     private static bool IsJsonFile(string path) =>
         Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase);
 
-    private static bool ShouldSkip(string path, List<string> warnings)
+    private static bool ShouldSkip(string path)
     {
         string name = Path.GetFileName(path);
         if (name.StartsWith('.') ||
             name.Equals("userdata", StringComparison.OrdinalIgnoreCase) ||
             name.Equals("__pycache__", StringComparison.OrdinalIgnoreCase))
             return true;
-        try
-        {
-            var attributes = File.GetAttributes(path);
-            return (attributes & (FileAttributes.ReparsePoint | FileAttributes.Hidden)) != 0;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            warnings.Add("某个目录项无法读取，已跳过。");
-            return true;
-        }
+        var attributes = File.GetAttributes(path);
+        return (attributes & (FileAttributes.ReparsePoint | FileAttributes.Hidden)) != 0;
     }
 }
