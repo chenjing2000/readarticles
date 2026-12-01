@@ -160,14 +160,13 @@ internal static class WebReaderChecks
         });
     }
 
-
     // These stages share a single browser and intentionally run in order.
     // Stop at the first failure rather than run later checks against damaged state.
     private static void RunBrowserStage(string name, Action check)
     {
         Console.WriteLine("  Browser stage: " + name);
         try { check(); }
-        catch (Exception error) { throw new Exception("Browser stage failed: " + name + ": " + error.Message, error); }
+        catch { Console.Error.WriteLine("Browser stage failed: " + name); throw; }
     }
 
     private static void CheckInitialReader(ReadArticles.MainWindow window, WebView2 browser)

@@ -53,6 +53,6 @@ After a real publish:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-PublishedApp.ps1
 ```
 
-`Test-PublishedApp.ps1` tests a copied executable from a directory with spaces and a different working directory, checks that `userdata/config/settings.json` is created inside the renamed executable directory, and checks the native missing-.NET instructions. Run `tools/Test.ps1 -Suite Core` in CI, and local `-Suite UI` and `-Suite Full` for interactive and media behavior.
+`Test-PublishedApp.ps1` tests a copied executable from a directory with spaces and a different working directory, checks that `userdata/config/settings.json` is created inside the renamed executable directory, and checks the native missing-.NET instructions. See [Testing](Testing.md) for CI Core/Workflow coverage and local Full, PublishedApp and manual acceptance requirements.
 
 The Portable profile puts intermediate compiled output under `ReadArticles/obj/publish-build/`. Normal build/test commands can also create bin/obj caches. The `dist/` directory is local build output and is not committed; never remove its userdata or only verified recovery EXE when cleaning caches. The project does not automatically install .NET, create an installer, or update itself online.
