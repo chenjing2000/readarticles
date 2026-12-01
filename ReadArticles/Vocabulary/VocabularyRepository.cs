@@ -18,8 +18,9 @@ public sealed class VocabularyRepository
     public VocabularySnapshot Load(string path)
     {
         path = ResourcePaths.RejectReparsePoints(path);
-        if (!File.Exists(path)) return new VocabularySnapshot(new VocabularyData(), null, true);
-        byte[] bytes = File.ReadAllBytes(path);
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(path); }
+        catch (FileNotFoundException) { return new VocabularySnapshot(new VocabularyData(), null, true); }
         string content = System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
         using var json = JsonDocument.Parse(content);
         var root = json.RootElement;
@@ -55,10 +56,13 @@ public sealed class VocabularyRepository
             foreach (var entry in data.Words) entry.Extra?.Remove("audio");
             // Deny ordinary in-place writers while preparing the replacement. Release the
             // read handle immediately before rename, which Windows requires for overwrite.
-            using var guard = File.Exists(absolute) ? new FileStream(absolute, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete) : null;
+            FileStream? existing;
+            try { existing = new FileStream(absolute, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+            catch (FileNotFoundException) { existing = null; }
+            using var guard = existing;
             void CheckCurrent()
             {
-                string? actual = File.Exists(absolute) ? JsonFiles.Fingerprint(absolute) : null;
+                string? actual = JsonFiles.FingerprintIfExists(absolute);
                 if (actual != expectedFingerprint) throw new InvalidOperationException("词汇表已被其他程序修改，请重新打开文章后再编辑。");
             }
             CheckCurrent();
@@ -66,7 +70,7 @@ public sealed class VocabularyRepository
             return JsonFiles.WriteAtomic(absolute, data, () =>
             {
                 CheckCurrent();
-                if (File.Exists(absolute))
+                if (expectedFingerprint is not null)
                     BackupFiles.CreateVerifiedBackup(absolute, backupPath);
                 CheckCurrent();
                 guard?.Dispose();
@@ -87,10 +91,10 @@ public sealed class VocabularyRepository
         {
             string backupPath = ResourcePaths.RejectReparsePoints(backupPathResolver(absolute));
             var backup = Load(backupPath);
-            if (!backup.CanWrite)
-                throw new InvalidDataException("备份词汇表无效，不能恢复。");
+            if (!backup.CanWrite || backup.Fingerprint is null)
+                throw new InvalidDataException("备份词汇表缺失或无效，不能恢复。");
 
-            string? actual = File.Exists(absolute) ? JsonFiles.Fingerprint(absolute) : null;
+            string? actual = JsonFiles.FingerprintIfExists(absolute);
             bool invalidCurrent = false;
             if (actual != expectedFingerprint)
             {
@@ -105,7 +109,7 @@ public sealed class VocabularyRepository
 
             if (!invalidCurrent)
             {
-                BackupFiles.RestoreLatestBackup(absolute, backupPath);
+                BackupFiles.RestoreLatestBackup(absolute, backupPath, actual, backup.Fingerprint);
                 return;
             }
 
@@ -122,7 +126,7 @@ public sealed class VocabularyRepository
             // A corrupt source must never become the sole normal .bak file.
             // Restore keeps the verified previous backup while the corrupt
             // original remains available separately as a recovery artifact.
-            BackupFiles.RestoreLatestBackup(absolute, backupPath, keepExistingBackup: true);
+            BackupFiles.RestoreLatestBackup(absolute, backupPath, actual, backup.Fingerprint, keepExistingBackup: true);
         }
         finally
         {

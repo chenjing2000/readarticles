@@ -80,8 +80,8 @@ public sealed class ReaderSettings
                     {
                         try
                         {
-                            var backup = DeserializeBackup(AppPaths.SettingsBackupFile);
-                            BackupFiles.RestoreLatestBackup(PathName, AppPaths.SettingsBackupFile);
+                            var backup = DeserializeBackup(AppPaths.SettingsBackupFile, out string backupFingerprint);
+                            BackupFiles.RestoreLatestBackup(PathName, AppPaths.SettingsBackupFile, null, backupFingerprint);
                             warning += " 已从最近一次有效备份恢复。";
                             return backup;
                         }
@@ -149,9 +149,12 @@ public sealed class ReaderSettings
         return settings;
     }
 
-    private static ReaderSettings DeserializeBackup(string path)
+    private static ReaderSettings DeserializeBackup(string path, out string fingerprint)
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        byte[] bytes = File.ReadAllBytes(path);
+        fingerprint = JsonFiles.Fingerprint(bytes);
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        using var document = JsonDocument.Parse(reader.ReadToEnd());
         var settings = Deserialize(document.RootElement, out var warning);
         if (warning is not null) throw new JsonException(warning);
         return settings;
@@ -183,19 +186,22 @@ public sealed class ReaderSettings
 
     public static void RestoreLatestBackup()
     {
-        _ = DeserializeBackup(AppPaths.SettingsBackupFile);
+        _ = DeserializeBackup(AppPaths.SettingsBackupFile, out string backupFingerprint);
+        AppPaths.EnsureConfigDirectory();
         bool keepBackup = false;
-        if (File.Exists(PathName))
+        string? sourceFingerprint = null;
+        try { _ = DeserializeBackup(PathName, out sourceFingerprint); }
+        catch (FileNotFoundException) { }
+        catch (JsonException)
         {
-            try { _ = DeserializeBackup(PathName); }
-            catch (JsonException)
-            {
-                BackupFiles.CreateVerifiedBackup(PathName, RecoveryCopyPath());
-                keepBackup = true;
-            }
+            string recovery = RecoveryCopyPath();
+            BackupFiles.CreateVerifiedBackup(PathName, recovery);
+            if (JsonFiles.Fingerprint(recovery) != sourceFingerprint)
+                throw new IOException("损坏配置版本已变化，未执行恢复。");
+            keepBackup = true;
         }
         BackupFiles.RestoreLatestBackup(PathName, AppPaths.SettingsBackupFile,
-            keepExistingBackup: keepBackup);
+            sourceFingerprint, backupFingerprint, keepExistingBackup: keepBackup);
     }
 
     internal static readonly (double Min, double Max, int Decimals) FontSizeRange = (10, 40, 0);

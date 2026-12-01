@@ -324,6 +324,40 @@ internal static class BackupChecks
             }
         });
 
+        Program.Run("restore rejects changed source or backup versions before replacement", () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "ReadArticles-restore-version-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                string source = Path.Combine(root, "source.json");
+                string backup = Path.Combine(root, "source.bak");
+                File.WriteAllText(source, """{"version":2}""");
+                File.WriteAllText(backup, """{"version":1}""");
+                string sourceHash = JsonFiles.Fingerprint(source);
+                string backupHash = JsonFiles.Fingerprint(backup);
+                foreach (bool changeSource in new[] { true, false })
+                {
+                    string changed = changeSource ? source : backup;
+                    byte[] original = File.ReadAllBytes(changed);
+                    File.WriteAllText(changed, """{"version":3}""");
+                    string beforeSource = JsonFiles.Fingerprint(source);
+                    string beforeBackup = JsonFiles.Fingerprint(backup);
+                    try
+                    {
+                        BackupFiles.RestoreLatestBackup(source, backup, sourceHash, backupHash);
+                        throw new Exception("Unvalidated file version was restored.");
+                    }
+                    catch (IOException) { }
+                    Program.Check(JsonFiles.Fingerprint(source) == beforeSource &&
+                        JsonFiles.Fingerprint(backup) == beforeBackup &&
+                        Directory.GetFiles(root, "*.tmp").Length == 0);
+                    File.WriteAllBytes(changed, original);
+                }
+            }
+            finally { Directory.Delete(root, true); }
+        });
+
         Program.Run("failed restore rolls the previous valid backup back without changing source", () =>
         {
             string root = Path.Combine(Path.GetTempPath(), "ReadArticles-restore-rollback-" + Guid.NewGuid().ToString("N"));
@@ -339,7 +373,7 @@ internal static class BackupChecks
                 bool failed = false;
                 using (var blocker = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    try { BackupFiles.RestoreLatestBackup(source, backup); }
+                    try { BackupFiles.RestoreLatestBackup(source, backup, sourceBefore, backupBefore); }
                     catch (IOException) { failed = true; }
                     catch (UnauthorizedAccessException) { failed = true; }
                 }

@@ -33,9 +33,8 @@ public sealed class ReaderWorkspace
     {
         var article = Article ?? throw new InvalidOperationException("请先打开文章。");
         if (Script is not null) return Script;
-        return File.Exists(ResourcePaths.RejectReparsePoints(ArticleRepository.ScriptPathFor(article.FilePath)))
-            ? new ArticleRepository().LoadScript(article.FilePath)
-            : null;
+        try { return new ArticleRepository().LoadScript(article.FilePath); }
+        catch (FileNotFoundException) { return null; }
     }
 
     public void CommitReadingMode(bool isScript, ScriptArticle? script)

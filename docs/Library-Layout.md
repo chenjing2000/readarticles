@@ -58,7 +58,7 @@ A standalone file named `vocabulary.json` can be selected through the vocabulary
 
 Authors use the optional `family` array for article-attested surface forms differing from its `word`; the runtime validates the list structure, not attestation. It may be omitted or empty; invalid or duplicate forms are rejected. Both Passage and Script match explicitly listed forms to the canonical headword without changing pronunciation filenames or the right-side vocabulary display.
 
-Import replaces the active article's word list and saves the result to its matching companion file; it is not a merge operation. Moving or deleting words also saves that companion. If the file has changed externally since loading, the save is rejected: reopen the article before editing again. Malformed vocabulary does not block passage reading, but overwriting that malformed companion is disabled until it is repaired and reopened.
+Import replaces the active article's word list and saves the result to its matching companion file; it is not a merge operation. Moving or deleting words also saves that companion. If the file has changed externally since loading, the save is rejected: reopen the article before editing again. Malformed or inaccessible vocabulary does not block passage reading, but overwriting that companion is disabled until it is repaired or accessible and reopened. Only a confirmed missing companion permits creating an empty vocabulary. Recovery checks the same validated source and backup fingerprints through staging and before replacement.
 
 See the [passage skill](skills/passage_segment/SKILL.md) and [vocabulary skill](Vocabulary-Preparation.md) for the exact JSON structures.
 
