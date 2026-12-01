@@ -217,6 +217,33 @@ internal static class WebReaderChecks
             visual.GetProperty("stoppedLocked").GetBoolean() &&
             visual.GetProperty("grouped").GetBoolean() &&
             visual.GetProperty("images").GetBoolean());
+
+        // A stale session must not emit an actionResult under the current session,
+        // even if its request ID equals a valid current request. A stale revision
+        // in the current session must still receive its ordinary stale response.
+        Program.Check(EvaluateModule(browser, """
+            (async () => {
+              const { send } = await import('https://readarticles.invalid/bridge.js');
+              const id = crypto.randomUUID(), marker = crypto.randomUUID();
+              const enabled = document.getElementById('highlight-toggle').getAttribute('aria-pressed') === 'true';
+              const replies = [];
+              return await new Promise(resolve => {
+                const receive = event => {
+                  const message = event.data;
+                  if (message?.type !== 'actionResult') return;
+                  if (message.requestId === id) replies.push(message.payload?.status);
+                  if (message.requestId !== marker) return;
+                  window.chrome.webview.removeEventListener('message', receive);
+                  resolve(replies.length === 1 && replies[0] === 'success' &&
+                    message.payload?.status === 'stale');
+                };
+                window.chrome.webview.addEventListener('message', receive);
+                send('setHighlight', { sessionId: 'stale-session', requestId: id, payload: { enabled: !enabled } });
+                send('setHighlight', { requestId: id, payload: { enabled } });
+                send('setHighlight', { requestId: marker, vocabularyRevision: -1, payload: { enabled: !enabled } });
+              });
+            })()
+            """).GetBoolean());
     }
 
     private static void CheckPlaybackControls(WebView2 browser)

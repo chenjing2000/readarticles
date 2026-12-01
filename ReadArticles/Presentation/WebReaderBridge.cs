@@ -166,10 +166,7 @@ public sealed class WebReaderBridge : IDisposable
                 return;
             if (!TryMessageString(root, "sessionId", out string? actionSession) ||
                 actionSession != currentSessionId)
-            {
-                Post("actionResult", new { status = "stale" }, requestId);
                 return;
-            }
             // Live drag frames carry absolute widths and are not durable edits.
             if (type != "dragPanelWidth" && !seenRequests.Add(requestId)) return;
 

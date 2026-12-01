@@ -71,7 +71,7 @@ public sealed class VocabularyRepository
             {
                 CheckCurrent();
                 if (expectedFingerprint is not null)
-                    BackupFiles.CreateVerifiedBackup(absolute, backupPath);
+                    BackupFiles.CreateVerifiedBackup(absolute, backupPath, expectedFingerprint);
                 CheckCurrent();
                 guard?.Dispose();
             }, overwrite: expectedFingerprint is not null);
@@ -117,7 +117,7 @@ public sealed class VocabularyRepository
             // recovery inputs are staged; copy rather than moving the source.
             string corruptPath = absolute + "." + DateTime.Now.ToString("yyyyMMddHHmmssfff") +
                 "." + Guid.NewGuid().ToString("N") + ".corrupt";
-            BackupFiles.CreateVerifiedBackup(absolute, corruptPath);
+            BackupFiles.CreateVerifiedBackup(absolute, corruptPath, actual);
             if (JsonFiles.Fingerprint(corruptPath) != actual ||
                 JsonFiles.Fingerprint(absolute) != actual)
                 throw new IOException("损坏文件保护副本校验失败，恢复已取消。");

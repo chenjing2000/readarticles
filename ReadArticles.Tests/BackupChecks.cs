@@ -282,7 +282,8 @@ internal static class BackupChecks
                 string fingerprintTwo = repository.Save(source, versionTwo, loaded.Fingerprint);
                 string backup = BackupPath(source);
                 Program.Check(File.Exists(backup));
-                Program.Check(repository.Load(backup).Data.Words[0].Word == "alpha");
+                Program.Check(repository.Load(backup).Data.Words[0].Word == "alpha" &&
+                    JsonFiles.Fingerprint(backup) == loaded.Fingerprint);
 
                 var versionThree = new VocabularyData
                 {
@@ -292,7 +293,8 @@ internal static class BackupChecks
                     }
                 };
                 string fingerprintThree = repository.Save(source, versionThree, fingerprintTwo);
-                Program.Check(repository.Load(backup).Data.Words[0].Word == "beta");
+                Program.Check(repository.Load(backup).Data.Words[0].Word == "beta" &&
+                    JsonFiles.Fingerprint(backup) == fingerprintTwo);
                 Program.Check(Directory.GetFiles(backupRoot, "*.bak").Length == 1);
 
                 repository.RestoreLatestBackup(source, fingerprintThree);
@@ -301,10 +303,16 @@ internal static class BackupChecks
                 Program.Check(Directory.GetFiles(backupRoot, "*.bak").Length == 1);
 
                 File.WriteAllText(source, "{ invalid vocabulary");
+                string corruptFingerprint = JsonFiles.Fingerprint(source);
+                string validBackupFingerprint = JsonFiles.Fingerprint(backup);
                 repository.RestoreLatestBackup(source, null);
                 Program.Check(repository.Load(source).Data.Words[0].Word == "gamma");
                 Program.Check(repository.Load(backup).Data.Words[0].Word == "gamma");
-                Program.Check(Directory.GetFiles(root, "*.corrupt").Length == 1);
+                Program.Check(JsonFiles.Fingerprint(source) == validBackupFingerprint &&
+                    JsonFiles.Fingerprint(backup) == validBackupFingerprint);
+                string[] recoveryCopies = Directory.GetFiles(root, "*.corrupt");
+                Program.Check(recoveryCopies.Length == 1 &&
+                    JsonFiles.Fingerprint(recoveryCopies[0]) == corruptFingerprint);
             }
             finally
             {
@@ -387,7 +395,19 @@ internal static class BackupChecks
                 }
                 catch (IOException) { }
                 Program.Check(JsonFiles.Fingerprint(source) == sourceHash &&
-                    JsonFiles.Fingerprint(backup) == backupHash);
+                    JsonFiles.Fingerprint(backup) == backupHash &&
+                    Directory.GetFiles(root, "*.tmp").Length == 0);
+                // A changed source must not be accepted even for a new recovery copy.
+                string recovery = Path.Combine(root, "source.corrupt");
+                try
+                {
+                    BackupFiles.CreateVerifiedBackup(source, recovery, backupHash);
+                    throw new Exception("Unexpected recovery source was copied.");
+                }
+                catch (IOException) { }
+                Program.Check(!File.Exists(recovery) && JsonFiles.Fingerprint(source) == sourceHash &&
+                    JsonFiles.Fingerprint(backup) == backupHash &&
+                    Directory.GetFiles(root, "*.tmp").Length == 0);
                 foreach (bool changeSource in new[] { true, false })
                 {
                     string changed = changeSource ? source : backup;
