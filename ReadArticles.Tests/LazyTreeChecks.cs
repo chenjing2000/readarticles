@@ -165,6 +165,35 @@ internal static class LazyTreeChecks
                     expanded.Entries[0].IsPassage);
             });
         });
+        Program.Run("directory scan distinguishes cancellation, filtering and unreadable files", () =>
+        {
+            InTemporaryLibrary(root =>
+            {
+                var repository = new LibraryRepository();
+                string path = Path.Combine(root, "Article.json");
+                File.WriteAllText(path, """{"filetype":"passage"}""");
+                Directory.CreateDirectory(Path.Combine(root, "audio"));
+                File.WriteAllText(Path.Combine(root, "Malformed.json"), "{");
+                var initial = repository.ScanDirectoryLevel(root, root);
+                Program.Check(initial.IsComplete && initial.Entries.Count == 1 &&
+                    initial.Entries.Single().Name == "Article");
+                using (var blocker = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    var failed = repository.ScanDirectoryLevel(root, root);
+                    Program.Check(!failed.IsComplete && failed.Warnings.Count > 0);
+                }
+                using var cancellation = new System.Threading.CancellationTokenSource();
+                cancellation.Cancel();
+                try
+                {
+                    repository.ScanDirectoryLevel(root, root, cancellationToken: cancellation.Token);
+                    throw new Exception("Cancelled scan returned a snapshot.");
+                }
+                catch (OperationCanceledException) { }
+                Program.Check(repository.ScanDirectoryLevel(root, root).IsComplete);
+            });
+        });
+
         Program.Run("custom directory exclusions apply at root and every expanded level", () =>
         {
             InTemporaryLibrary(root =>

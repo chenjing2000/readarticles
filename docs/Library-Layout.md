@@ -105,7 +105,7 @@ The application first enumerates only the library root's immediate child directo
 
 The explicit Refresh Library button reopens the committed root using the current exclusions, resets the reading workspace and both audio channels, and starts with a collapsed tree. A missing root clears the persisted library selection and disables refresh; other root access failures clear the tree and reading workspace but retain the path for retry. Failed selection of a different library still retains the previous workspace.
 
-Collapsing invalidates pending scans; reopening refreshes that directory. When a refresh fails, the last successful snapshot is retained where available and a warning is shown. Navigation excludes the files and folders described in [Excluded branches and safe paths](#5-excluded-branches-and-safe-paths); there is no recursive pre-scan.
+Collapsing invalidates pending scans and requests cooperative cancellation between directory entries; reopening refreshes that directory. An already blocked filesystem call may finish before cancellation is observed. When a refresh fails, the last successful snapshot is retained where available and a warning is shown. Navigation excludes the files and folders described in [Excluded branches and safe paths](#5-excluded-branches-and-safe-paths); there is no recursive pre-scan.
 
 ## Optional Script reading companion
 
