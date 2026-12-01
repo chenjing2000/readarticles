@@ -191,6 +191,37 @@ internal static class LazyTreeChecks
                 }
                 catch (OperationCanceledException) { }
                 Program.Check(repository.ScanDirectoryLevel(root, root).IsComplete);
+
+                // Use the existing filter seam: cancel during enumeration, not
+                // on a timer. More than one remaining directory proves the loop stops.
+                foreach (string name in new[] { "One", "Two", "Three" })
+                    Directory.CreateDirectory(Path.Combine(root, name));
+                using var duringScan = new System.Threading.CancellationTokenSource();
+                int visited = 0;
+                var cancelFilter = new ScanFilter(_ => { visited++; duringScan.Cancel(); });
+                try
+                {
+                    repository.ScanDirectoryLevel(root, root, cancelFilter, duringScan.Token);
+                    throw new Exception("Cancelled enumeration returned a snapshot.");
+                }
+                catch (OperationCanceledException) { }
+                Program.Check(visited == 1);
+
+                // Enumeration has supplied the directory name, but its attributes
+                // can no longer be read. This targets ShouldSkip, not JSON reading.
+                string vanished = Path.Combine(root, "Vanished");
+                Directory.CreateDirectory(vanished);
+                bool removed = false;
+                var removeFilter = new ScanFilter(name =>
+                {
+                    if (name != "Vanished") return;
+                    Directory.Delete(vanished);
+                    removed = true;
+                });
+                var partial = repository.ScanDirectoryLevel(root, root, removeFilter);
+                Program.Check(removed && !partial.IsComplete && partial.Warnings.Count > 0 &&
+                    partial.Entries.All(n => n.Name != "Vanished") &&
+                    partial.Entries.Any(n => n.Name == "One"));
             });
         });
 
@@ -223,6 +254,15 @@ internal static class LazyTreeChecks
                 Program.Check(repository.Load(root, ReaderSettings.ParseExcludedFolders("")).Books.Count == 3);
             });
         });
+    }
+
+    private sealed class ScanFilter(Action<string> onEntry) : HashSet<string>, IReadOnlySet<string>
+    {
+        bool IReadOnlySet<string>.Contains(string item)
+        {
+            onEntry(item);
+            return false;
+        }
     }
 
     private static void InTemporaryLibrary(Action<string> test)

@@ -62,6 +62,27 @@ internal static class TreeNavigationChecks
                 retry.GetAwaiter().GetResult();
                 Program.Check(node.LoadState == NodeLoadState.Loaded);
                 Program.Check(node.Children.Any(child => child.Name == "Article" && child.IsPassage));
+
+                var successful = node.Children.ToArray();
+                window.ViewModel.CollapseDirectory(node);
+                File.WriteAllText(Path.Combine(root, "New.json"), """{"filetype":"passage"}""");
+                using (var blocker = new FileStream(Path.Combine(root, "Article.json"),
+                    FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    node.IsExpanded = true;
+                    Task incomplete = window.ViewModel.ExpandDirectoryAsync(node);
+                    WpfTestHelpers.Wait(() => incomplete.IsCompleted);
+                    incomplete.GetAwaiter().GetResult();
+                    Program.Check(node.LoadState == NodeLoadState.Failed &&
+                        node.Children.SequenceEqual(successful));
+                }
+                window.ViewModel.CollapseDirectory(node);
+                node.IsExpanded = true;
+                Task recovered = window.ViewModel.ExpandDirectoryAsync(node);
+                WpfTestHelpers.Wait(() => recovered.IsCompleted);
+                recovered.GetAwaiter().GetResult();
+                Program.Check(node.LoadState == NodeLoadState.Loaded &&
+                    node.Children.Any(child => child.Name == "New" && child.IsPassage));
             }
             finally
             {

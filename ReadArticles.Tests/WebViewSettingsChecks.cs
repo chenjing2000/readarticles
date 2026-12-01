@@ -95,8 +95,13 @@ internal static class WebViewSettingsChecks
                 Dismiss(notice.Id, session, dismissRequest);
                 Dismiss(next.Id, session, dismissRequest);
                 Program.Check(window.ViewModel.Notifications.Messages.Single().Id == next.Id);
+                // Prove the same valid message works before the failure.
+                Highlight(true, page, session, Guid.NewGuid().ToString("D"), revision: 1);
+                Program.Check(window.ViewModel.HighlightsVisible);
+                Highlight(false, page, session, Guid.NewGuid().ToString("D"), revision: 1);
+                Program.Check(!window.ViewModel.HighlightsVisible);
                 host.Fail("test failure");
-                Highlight(true, page, session, Guid.NewGuid().ToString("D"));
+                Highlight(true, page, session, Guid.NewGuid().ToString("D"), revision: 1);
                 Program.Check(!window.ViewModel.HighlightsVisible && host.IsUnavailable);
             }
             finally { window.Close(); }
