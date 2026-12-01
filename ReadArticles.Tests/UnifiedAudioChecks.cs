@@ -65,6 +65,8 @@ internal static class UnifiedAudioChecks
                 var model = new MainViewModel(article, new PlaybackController(second), settings);
                 article.Play(new AudioItem(Path.Combine(root, "whole", "a.mp3")), "passage");
                 article.Pause();
+                var positions = new List<double>();
+                model.PlaybackChanged += () => positions.Add(model.Playback.ArticlePosition);
                 model.Playback.SeekArticle(4);
                 model.SeekArticleRelative(false);
                 Program.Check(model.Playback.IsArticlePaused && model.Playback.ArticlePosition == 5);
@@ -78,7 +80,12 @@ internal static class UnifiedAudioChecks
                 Program.Check(model.Playback.IsArticlePaused && model.Playback.ArticlePosition == 10);
                 model.SeekArticleRelative(true);
                 Program.Check(model.Playback.IsArticlePaused && model.Playback.ArticlePosition == 9);
+                Program.Check(positions.SequenceEqual(new double[] { 4, 5, 0, 10, 9 }));
                 model.Stop();
+                positions.Clear();
+                model.SeekArticleRelative(false);
+                model.Playback.SeekArticle(4);
+                Program.Check(positions.Count == 0);
             });
             Program.Run("collision words remain editable and only first owns audio after reorder", () =>
             {

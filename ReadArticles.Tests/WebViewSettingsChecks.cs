@@ -69,6 +69,16 @@ internal static class WebViewSettingsChecks
                 var seen = (HashSet<string>)typeof(WebReaderBridge)
                     .GetField("seenRequests", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(bridge)!;
                 int count = seen.Count;
+                string oldRequest = Guid.NewGuid().ToString("D");
+                Highlight(true, page, "stale-session", oldRequest);
+                Program.Check(!window.ViewModel.HighlightsVisible && seen.Count == count);
+                Highlight(true, page, session, oldRequest);
+                Program.Check(window.ViewModel.HighlightsVisible && seen.Count == count + 1);
+                Highlight(false, page, session, oldRequest);
+                Program.Check(window.ViewModel.HighlightsVisible);
+                Highlight(false, page, session, Guid.NewGuid().ToString("D"));
+                Program.Check(!window.ViewModel.HighlightsVisible);
+                count = seen.Count;
                 for (int i = 0; i < 100; i++)
                     bridge.Receive(JsonSerializer.Serialize(new
                     {
