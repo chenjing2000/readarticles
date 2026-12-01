@@ -354,6 +354,26 @@ internal static class BackupChecks
                         Directory.GetFiles(root, "*.tmp").Length == 0);
                     File.WriteAllBytes(changed, original);
                 }
+                // The source was expected to be absent, but appeared before commit.
+                try
+                {
+                    BackupFiles.RestoreLatestBackup(source, backup, null, backupHash);
+                    throw new Exception("Unexpected source was overwritten.");
+                }
+                catch (IOException) { }
+                Program.Check(JsonFiles.Fingerprint(source) == sourceHash &&
+                    JsonFiles.Fingerprint(backup) == backupHash);
+
+                string newPath = Path.Combine(root, "new.json");
+                try
+                {
+                    JsonFiles.WriteAtomic(newPath, new { version = 1 },
+                        beforeCommit: () => File.WriteAllText(newPath, """{"version":2}"""), overwrite: false);
+                    throw new Exception("Concurrent file creation was overwritten.");
+                }
+                catch (IOException) { }
+                Program.Check(File.ReadAllText(newPath) == """{"version":2}""" &&
+                    Directory.GetFiles(root, "*.tmp").Length == 0);
             }
             finally { Directory.Delete(root, true); }
         });

@@ -15,13 +15,13 @@ public static class JsonFiles
         catch (FileNotFoundException) { return null; }
     }
     public static string Fingerprint(byte[] content) => Convert.ToHexString(SHA256.HashData(content));
-    public static string WriteAtomic(string path, object data, Action? beforeCommit = null) =>
-        WriteAtomicCore(path, stream => JsonSerializer.Serialize(stream, data, Options), beforeCommit);
+    public static string WriteAtomic(string path, object data, Action? beforeCommit = null, bool overwrite = true) =>
+        WriteAtomicCore(path, stream => JsonSerializer.Serialize(stream, data, Options), beforeCommit, overwrite);
 
     internal static string WriteAtomicBytes(string path, byte[] data) =>
         WriteAtomicCore(path, stream => stream.Write(data), null);
 
-    private static string WriteAtomicCore(string path, Action<Stream> write, Action? beforeCommit)
+    private static string WriteAtomicCore(string path, Action<Stream> write, Action? beforeCommit, bool overwrite = true)
     {
         string absolute = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
@@ -35,7 +35,7 @@ public static class JsonFiles
             }
             string fingerprint = Fingerprint(temporary);
             beforeCommit?.Invoke();
-            File.Move(temporary, absolute, true);
+            File.Move(temporary, absolute, overwrite);
             return fingerprint;
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

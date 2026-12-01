@@ -74,7 +74,7 @@ public sealed class VocabularyRepository
                     BackupFiles.CreateVerifiedBackup(absolute, backupPath);
                 CheckCurrent();
                 guard?.Dispose();
-            });
+            }, overwrite: expectedFingerprint is not null);
         }
         finally { mutex.ReleaseMutex(); }
     }

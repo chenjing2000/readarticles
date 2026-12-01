@@ -91,6 +91,11 @@ public sealed class ReaderSettings
                             warning += " 备份不可恢复。";
                         }
                     }
+                    // Recovery moved the corrupt source aside. Never overwrite
+                    // a file created by another writer while recovery was attempted.
+                    var recoveredDefaults = new ReaderSettings();
+                    JsonFiles.WriteAtomic(PathName, recoveredDefaults, overwrite: false);
+                    return recoveredDefaults;
                 }
                 // Obsolete formats are not migrated, just replaced with
                 // defaults. An obsolete source never rotates to the backup.
@@ -100,7 +105,7 @@ public sealed class ReaderSettings
             }
 
             var defaults = new ReaderSettings();
-            defaults.Save();
+            JsonFiles.WriteAtomic(PathName, defaults, overwrite: false);
             return defaults;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

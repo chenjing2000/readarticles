@@ -78,7 +78,7 @@ public static class BackupFiles
 
             try
             {
-                File.Move(restoreTemporary, source, true);
+                File.Move(restoreTemporary, source, sourceFingerprint is not null);
                 committed = true;
                 safeToClean = true;
             }
