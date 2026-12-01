@@ -77,6 +77,24 @@ internal static class WebViewSettingsChecks
                         payload = new { width = 300 }
                     }));
                 Program.Check(seen.Count == count);
+                // A notification's identity does not depend on the vocabulary revision.
+                var notice = window.ViewModel.Notifications.Publish("notice", "Close", NotificationSeverity.Info)!;
+                var next = window.ViewModel.Notifications.Publish("next", "Next", NotificationSeverity.Info)!;
+                typeof(WebReaderBridge).GetField("vocabularyRevision", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(bridge, 1);
+                void Dismiss(long id, string sessionId, string requestId) =>
+                    bridge.Receive(JsonSerializer.Serialize(new
+                    {
+                        version = 1, type = "notificationDismiss", pageId = page, sessionId, requestId,
+                        vocabularyRevision = 0, payload = new { id }
+                    }));
+                Dismiss(notice.Id, "stale-session", Guid.NewGuid().ToString("D"));
+                Dismiss(0, session, Guid.NewGuid().ToString("D"));
+                Program.Check(window.ViewModel.Notifications.Messages.Count == 2);
+                string dismissRequest = Guid.NewGuid().ToString("D");
+                Dismiss(notice.Id, session, dismissRequest);
+                Dismiss(next.Id, session, dismissRequest);
+                Program.Check(window.ViewModel.Notifications.Messages.Single().Id == next.Id);
                 host.Fail("test failure");
                 Highlight(true, page, session, Guid.NewGuid().ToString("D"));
                 Program.Check(!window.ViewModel.HighlightsVisible && host.IsUnavailable);

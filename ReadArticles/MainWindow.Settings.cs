@@ -47,7 +47,6 @@ public partial class MainWindow
     {
         if (!persistSettings) return true;
 
-        settings.Library = ViewModel.LibraryRoot;
         try
         {
             settings.Save();
@@ -68,7 +67,10 @@ public partial class MainWindow
     private void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ViewModel.LibraryRoot))
+        {
+            settings.Library = ViewModel.LibraryRoot;
             SaveSettings();
+        }
     }
 
     // One layout authority for both splitters. The center absorbs changes
@@ -114,7 +116,7 @@ public partial class MainWindow
     private bool ApplyDialogSettings(ReaderSettings edited, out Task refresh)
     {
         refresh = Task.CompletedTask;
-        edited.Library = ViewModel.LibraryRoot;
+        edited.Library = settings.Library;
         HashSet<string> excluded;
         try
         {

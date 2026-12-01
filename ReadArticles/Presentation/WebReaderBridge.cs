@@ -172,7 +172,7 @@ public sealed class WebReaderBridge : IDisposable
             bool currentVocabulary = root.TryGetProperty("vocabularyRevision", out var revision) &&
                 revision.ValueKind == JsonValueKind.Number &&
                 revision.TryGetInt32(out int value) && value == vocabularyRevision;
-            if (!currentSession || !currentVocabulary)
+            if (!currentSession || (type != "notificationDismiss" && !currentVocabulary))
             {
                 Post("actionResult", new { status = "stale" }, requestId);
                 return;
