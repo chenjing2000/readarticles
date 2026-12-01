@@ -59,8 +59,13 @@ internal static class BackupChecks
 
                 var corruptFilesBefore = Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt");
                 File.WriteAllText(settingsPath, "{ invalid json");
+                string damagedHash = JsonFiles.Fingerprint(settingsPath);
+                string validBackupHash = JsonFiles.Fingerprint(backupPath);
                 var recovered = ReaderSettings.Load(out warning);
                 Program.Check(recovered.ForwardStep == 10 && recovered.Accent == "uk");
+                Program.Check(JsonFiles.Fingerprint(backupPath) == validBackupHash &&
+                    Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt")
+                        .Except(corruptFilesBefore).Any(copy => JsonFiles.Fingerprint(copy) == damagedHash));
                 Program.Check(warning != null && warning.Contains("已从最近一次有效备份恢复", StringComparison.Ordinal));
                 Program.Check(Directory.GetFiles(AppPaths.SettingsBackupDirectory, "*.bak").Length == 1);
                 foreach (string corrupt in Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt"))
@@ -70,6 +75,45 @@ internal static class BackupChecks
             {
                 RestoreFile(settingsPath, settingsBefore);
                 RestoreFile(backupPath, backupBefore);
+            }
+        });
+
+        Program.Run("blocked startup recovery retains original and verified backup", () =>
+        {
+            string path = ReaderSettings.PathName;
+            string backup = AppPaths.SettingsBackupFile;
+            byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            byte[]? oldBackup = File.Exists(backup) ? File.ReadAllBytes(backup) : null;
+            Directory.CreateDirectory(AppPaths.ConfigDirectory);
+            var priorCopies = Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt");
+            try
+            {
+                JsonFiles.WriteAtomic(backup, new ReaderSettings { ForwardStep = 19 });
+                File.WriteAllText(path, "{ corrupt");
+                string damaged = JsonFiles.Fingerprint(path);
+                string valid = JsonFiles.Fingerprint(backup);
+                ReaderSettings fallback;
+                using (var blocker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    fallback = ReaderSettings.Load(out var warning);
+                    Program.Check(warning is not null && fallback.ForwardStep == 4 &&
+                        JsonFiles.Fingerprint(path) == damaged && JsonFiles.Fingerprint(backup) == valid);
+                    Program.Check(Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt")
+                        .Except(priorCopies).Any(copy => JsonFiles.Fingerprint(copy) == damaged));
+                }
+                try { fallback.Save(); throw new Exception("Unconfirmed fallback was saved."); }
+                catch (IOException) { }
+                Program.Check(JsonFiles.Fingerprint(path) == damaged && JsonFiles.Fingerprint(backup) == valid);
+                var recovered = ReaderSettings.Load(out var recoveryWarning);
+                Program.Check(recoveryWarning is not null && recovered.ForwardStep == 19 &&
+                    JsonFiles.Fingerprint(path) == valid && JsonFiles.Fingerprint(backup) == valid);
+            }
+            finally
+            {
+                RestoreFile(path, old);
+                RestoreFile(backup, oldBackup);
+                foreach (string copy in Directory.GetFiles(AppPaths.ConfigDirectory, "settings.json.*.corrupt").Except(priorCopies))
+                    File.Delete(copy);
             }
         });
 
@@ -336,6 +380,14 @@ internal static class BackupChecks
                 File.WriteAllText(backup, """{"version":1}""");
                 string sourceHash = JsonFiles.Fingerprint(source);
                 string backupHash = JsonFiles.Fingerprint(backup);
+                try
+                {
+                    BackupFiles.CreateVerifiedBackup(source, backup, backupHash);
+                    throw new Exception("Unexpected source was backed up.");
+                }
+                catch (IOException) { }
+                Program.Check(JsonFiles.Fingerprint(source) == sourceHash &&
+                    JsonFiles.Fingerprint(backup) == backupHash);
                 foreach (bool changeSource in new[] { true, false })
                 {
                     string changed = changeSource ? source : backup;

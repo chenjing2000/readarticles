@@ -198,6 +198,53 @@ internal static class WebViewSettingsChecks
             finally { window.Close(); }
         });
 
+        Program.Run("failed settings load cannot overwrite a later accessible configuration", () =>
+        {
+            string path = ReaderSettings.PathName;
+            string backup = AppPaths.SettingsBackupFile;
+            byte[]? old = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            byte[]? oldBackup = File.Exists(backup) ? File.ReadAllBytes(backup) : null;
+            ReadArticles.MainWindow? window = null;
+            try
+            {
+                JsonFiles.WriteAtomic(path, new ReaderSettings { ForwardStep = 13, Library = TestData.LibraryRoot });
+                ReaderSettings fallback;
+                using (var blocker = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    fallback = ReaderSettings.Load(out var warning);
+                    Program.Check(warning is not null && fallback.ForwardStep == 4);
+                    window = new ReadArticles.MainWindow();
+                }
+
+                JsonFiles.WriteAtomic(path, new ReaderSettings { ForwardStep = 21, Library = TestData.LibraryRoot });
+                string before = JsonFiles.Fingerprint(path);
+                string? backupBefore = File.Exists(backup) ? JsonFiles.Fingerprint(backup) : null;
+                foreach (var draft in new[] { fallback, fallback.Copy() })
+                {
+                    try { draft.Save(); throw new Exception("Memory defaults were saved after an unsuccessful load."); }
+                    catch (IOException) { }
+                }
+                Program.Check(window.ViewModel.OpenLibrary(TestData.LibraryRoot));
+                window.Close();
+                window = null;
+                Program.Check(JsonFiles.Fingerprint(path) == before &&
+                    (File.Exists(backup) ? JsonFiles.Fingerprint(backup) : null) == backupBefore);
+
+                // A fresh successful load restores ordinary persistence.
+                var reopened = ReaderSettings.Load(out var reopenedWarning);
+                Program.Check(reopenedWarning is null && reopened.ForwardStep == 21);
+                reopened.ForwardStep = 22;
+                reopened.Save();
+                Program.Check(ReaderSettings.Load(out _).ForwardStep == 22);
+            }
+            finally
+            {
+                window?.Close();
+                Restore(path, old);
+                Restore(backup, oldBackup);
+            }
+        });
+
         Program.Run("current structured settings normalize values and keep pane widths session-only", () =>
         {
             string path = ReaderSettings.PathName;
