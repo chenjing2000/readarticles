@@ -5,7 +5,7 @@ namespace ReadArticles.Infrastructure;
 
 public static class BackupFiles
 {
-    public static void CreateVerifiedBackup(string sourcePath, string backupPath)
+    public static void CreateVerifiedBackup(string sourcePath, string backupPath, string? expectedFingerprint = null)
     {
         string source = Path.GetFullPath(sourcePath);
         string backup = Path.GetFullPath(backupPath);
@@ -15,6 +15,8 @@ public static class BackupFiles
         try
         {
             byte[] sourceBefore = SHA256.HashData(File.ReadAllBytes(source));
+            if (expectedFingerprint is not null && Convert.ToHexString(sourceBefore) != expectedFingerprint)
+                throw new IOException("备份源文件版本已变化，未执行备份。");
             using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
             using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {

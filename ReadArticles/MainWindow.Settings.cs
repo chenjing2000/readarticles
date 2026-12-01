@@ -46,6 +46,7 @@ public partial class MainWindow
     private bool SaveSettings(bool showDialogOnFailure = false)
     {
         if (!persistSettings) return true;
+        if (!settings.CanPersist) return false;
 
         try
         {
@@ -120,6 +121,8 @@ public partial class MainWindow
         HashSet<string> excluded;
         try
         {
+            if (persistSettings && !settings.CanPersist)
+                throw new IOException("本次启动未能确认磁盘配置，请重新启动后再保存。");
             excluded = persistSettings ? edited.Save() : edited.Normalize();
         }
         catch (ArgumentException error)

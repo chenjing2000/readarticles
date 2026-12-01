@@ -13,6 +13,8 @@ public sealed class ReaderSettings
     public string? Library { get; set; }
     public const string DefaultExcludedFolders = "audio, cache";
     public string ExcludedFolders { get; set; } = DefaultExcludedFolders;
+    // A failed disk load must not authorize later writes of memory defaults.
+    internal bool CanPersist { get; private set; } = true;
 
     public static HashSet<string> ParseExcludedFolders(string? text)
     {
@@ -39,8 +41,12 @@ public sealed class ReaderSettings
 
     public static string PathName => AppPaths.SettingsFile;
 
-    public ReaderSettings Copy() =>
-        JsonSerializer.Deserialize<ReaderSettings>(JsonSerializer.Serialize(this, JsonFiles.Options))!;
+    public ReaderSettings Copy()
+    {
+        var copy = JsonSerializer.Deserialize<ReaderSettings>(JsonSerializer.Serialize(this, JsonFiles.Options))!;
+        copy.CanPersist = CanPersist;
+        return copy;
+    }
 
     public void Apply(ReaderSettings other)
     {
@@ -58,60 +64,53 @@ public sealed class ReaderSettings
         try
         {
             AppPaths.EnsureConfigDirectory();
-            if (File.Exists(PathName))
+            byte[]? existing;
+            try { existing = File.ReadAllBytes(PathName); }
+            catch (FileNotFoundException) { existing = null; }
+            string? fingerprint = existing is null ? null : JsonFiles.Fingerprint(existing);
+            if (existing is not null)
             {
                 try
                 {
-                    using var document = JsonDocument.Parse(File.ReadAllText(PathName));
-                    var root = document.RootElement;
-                    if (IsCurrentSchema(root))
-                        return Deserialize(root, out warning);
-                    // Valid JSON but obsolete schema: deliberate breaking change.
+                    using var document = ParseSettings(existing);
+                    if (IsCurrentSchema(document.RootElement))
+                        return Deserialize(document.RootElement, out warning);
                     warning = "检测到旧格式配置，已重新创建默认设置。";
                 }
                 catch (JsonException error)
                 {
-                    // This is corruption, not an old schema. Retain the
-                    // original and try a verified backup of the new format.
+                    // Keep the original in place until a verified recovery commits.
                     warning = "配置文件损坏：" + error.Message;
-                    string corrupt = RecoveryCopyPath();
-                    File.Move(PathName, corrupt);
-                    if (File.Exists(AppPaths.SettingsBackupFile))
+                    BackupFiles.CreateVerifiedBackup(PathName, RecoveryCopyPath(), fingerprint);
+                    CheckVersion(fingerprint);
+                    try
                     {
-                        try
-                        {
-                            var backup = DeserializeBackup(AppPaths.SettingsBackupFile, out string backupFingerprint);
-                            BackupFiles.RestoreLatestBackup(PathName, AppPaths.SettingsBackupFile, null, backupFingerprint);
-                            warning += " 已从最近一次有效备份恢复。";
-                            return backup;
-                        }
-                        catch (Exception restoreError) when
-                            (restoreError is JsonException or IOException or UnauthorizedAccessException)
-                        {
-                            warning += " 备份不可恢复。";
-                        }
+                        var backup = DeserializeBackup(AppPaths.SettingsBackupFile, out string backupFingerprint);
+                        BackupFiles.RestoreLatestBackup(PathName, AppPaths.SettingsBackupFile,
+                            fingerprint, backupFingerprint, keepExistingBackup: true);
+                        warning += " 已从最近一次有效备份恢复。";
+                        return backup;
                     }
-                    // Recovery moved the corrupt source aside. Never overwrite
-                    // a file created by another writer while recovery was attempted.
-                    var recoveredDefaults = new ReaderSettings();
-                    JsonFiles.WriteAtomic(PathName, recoveredDefaults, overwrite: false);
-                    return recoveredDefaults;
+                    catch (FileNotFoundException) { }
+                    catch (Exception restoreError) when
+                        (restoreError is JsonException or IOException or UnauthorizedAccessException)
+                    {
+                        warning += " 备份不可恢复。";
+                    }
                 }
-                // Obsolete formats are not migrated, just replaced with
-                // defaults. An obsolete source never rotates to the backup.
-                var clean = new ReaderSettings();
-                JsonFiles.WriteAtomic(PathName, clean);
-                return clean;
             }
 
+            // Missing, obsolete or corrupt input: replace only the version
+            // inspected above. Do not rotate the normal backup.
             var defaults = new ReaderSettings();
-            JsonFiles.WriteAtomic(PathName, defaults, overwrite: false);
+            JsonFiles.WriteAtomic(PathName, defaults, () => CheckVersion(fingerprint),
+                overwrite: fingerprint is not null);
             return defaults;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            warning = "配置无法读写，暂时使用内存设置。请检查程序目录权限：" + error.Message;
-            return new ReaderSettings();
+            warning = "配置无法确认或读写，本次仅使用内存设置。请检查配置文件及目录权限后重新启动：" + error.Message;
+            return new ReaderSettings { CanPersist = false };
         }
     }
 
@@ -158,31 +157,49 @@ public sealed class ReaderSettings
     {
         byte[] bytes = File.ReadAllBytes(path);
         fingerprint = JsonFiles.Fingerprint(bytes);
-        using var reader = new StreamReader(new MemoryStream(bytes));
-        using var document = JsonDocument.Parse(reader.ReadToEnd());
+        using var document = ParseSettings(bytes);
         var settings = Deserialize(document.RootElement, out var warning);
         if (warning is not null) throw new JsonException(warning);
         return settings;
     }
 
+    private static JsonDocument ParseSettings(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes));
+        return JsonDocument.Parse(reader.ReadToEnd());
+    }
+
+    private static void CheckVersion(string? fingerprint)
+    {
+        if (JsonFiles.FingerprintIfExists(PathName) != fingerprint)
+            throw new IOException("配置文件版本已变化，未执行写入。");
+    }
+
     // Return the validated set for the caller to apply without parsing again.
     public HashSet<string> Save()
     {
+        if (!CanPersist)
+            throw new IOException("本次启动未能确认磁盘配置，请重新启动后再保存。");
         var names = Normalize();
         byte[] desired = JsonSerializer.SerializeToUtf8Bytes(this, JsonFiles.Options);
-        if (File.Exists(PathName))
+        AppPaths.EnsureConfigDirectory();
+        byte[]? existing;
+        try { existing = File.ReadAllBytes(PathName); }
+        catch (FileNotFoundException) { existing = null; }
+        string? fingerprint = existing is null ? null : JsonFiles.Fingerprint(existing);
+        if (existing is not null)
         {
-            byte[] existing = File.ReadAllBytes(PathName);
             if (existing.AsSpan().SequenceEqual(desired)) return names;
-            using var document = JsonDocument.Parse(System.Text.Encoding.UTF8.GetString(existing).TrimStart('\uFEFF'));
+            using var document = ParseSettings(existing);
             _ = Deserialize(document.RootElement, out var warning);
             // Preserve the original invalid field separately. Do not replace
             // the last valid normal backup with a configuration needing repair.
             string backup = warning is null ? AppPaths.SettingsBackupFile :
                 RecoveryCopyPath();
-            BackupFiles.CreateVerifiedBackup(PathName, backup);
+            BackupFiles.CreateVerifiedBackup(PathName, backup, fingerprint);
         }
-        JsonFiles.WriteAtomicBytes(PathName, desired);
+        JsonFiles.WriteAtomicBytes(PathName, desired, () => CheckVersion(fingerprint),
+            overwrite: fingerprint is not null);
         return names;
     }
 
@@ -200,7 +217,7 @@ public sealed class ReaderSettings
         catch (JsonException)
         {
             string recovery = RecoveryCopyPath();
-            BackupFiles.CreateVerifiedBackup(PathName, recovery);
+            BackupFiles.CreateVerifiedBackup(PathName, recovery, sourceFingerprint);
             if (JsonFiles.Fingerprint(recovery) != sourceFingerprint)
                 throw new IOException("损坏配置版本已变化，未执行恢复。");
             keepBackup = true;

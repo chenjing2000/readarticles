@@ -18,8 +18,8 @@ public static class JsonFiles
     public static string WriteAtomic(string path, object data, Action? beforeCommit = null, bool overwrite = true) =>
         WriteAtomicCore(path, stream => JsonSerializer.Serialize(stream, data, Options), beforeCommit, overwrite);
 
-    internal static string WriteAtomicBytes(string path, byte[] data) =>
-        WriteAtomicCore(path, stream => stream.Write(data), null);
+    internal static string WriteAtomicBytes(string path, byte[] data, Action? beforeCommit = null, bool overwrite = true) =>
+        WriteAtomicCore(path, stream => stream.Write(data), beforeCommit, overwrite);
 
     private static string WriteAtomicCore(string path, Action<Stream> write, Action? beforeCommit, bool overwrite = true)
     {
