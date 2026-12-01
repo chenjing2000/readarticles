@@ -1334,6 +1334,71 @@ internal static class WebReaderChecks
                       return unchanged() && rectangles.every(rect => width(rect)===0);
                     })()
                     """).GetBoolean());
+                // A vocabulary snapshot rebuilds rows once; the matching result
+                // must only update selection, not replace the snapshot's DOM.
+                Program.Check(EvaluateModule(browser, """
+                    (() => {
+                      const list = document.getElementById('vocabulary-list');
+                      const scroller = document.getElementById('vocabulary-scroll');
+                      const rows = () => [...list.children];
+                      const selected = () => rows().filter(row => row.classList.contains('selected'));
+                      const go = {word:'go', family:['went','goes'], meanings:[]};
+                      const home = {word:'home', meanings:[]};
+                      const we = {word:'We', meanings:[]};
+                      const snapshot = vocabulary => updateVocabulary({ vocabulary, canWriteVocabulary:true });
+                      const originalSend = window.chrome.webview.postMessage;
+                      let request;
+                      const click = id => document.getElementById(id).click();
+                      const finish = (type, vocabulary, index, expected, status='success') => {
+                        if (request?.type !== type) throw Error('missing request: '+type);
+                        if (status==='success') snapshot(vocabulary);
+                        const before = rows(), offset = scroller.scrollTop;
+                        before[0]?.focus();
+                        const focused = document.activeElement;
+                        completeVocabularyRequest({requestId:request.requestId, payload:{status,index}});
+                        request = null;
+                        const after = rows(), active = selected();
+                        if (before.length!==after.length || !before.every((r,i)=>r===after[i]) ||
+                            scroller.scrollTop!==offset || document.activeElement!==focused ||
+                            active.length!==(expected===null?0:1) ||
+                            (expected!==null && active[0].dataset.word!==expected) ||
+                            after.some(r=>r.getAttribute('aria-pressed')!==String(r.classList.contains('selected'))))
+                          throw Error('result rebuilt or mis-selected rows: '+type+' '+status);
+                      };
+                      try {
+                        window.chrome.webview.postMessage = message => { request = message; };
+                        snapshot([go,home]);
+                        rows()[1].click();
+                        click('word-up');
+                        finish('moveWord',[home,go],0,'home');
+                        if (!document.getElementById('word-up').disabled ||
+                            document.getElementById('word-down').disabled) throw Error('move controls');
+                        click('word-delete');
+                        finish('deleteWord',[go],-1,null);
+                        if (!document.getElementById('word-delete').disabled) throw Error('delete controls');
+
+                        const sentence = document.querySelector('#article-body .script-sentence');
+                        const text = document.createTreeWalker(sentence,NodeFilter.SHOW_TEXT).nextNode();
+                        const range = document.createRange();
+                        range.setStart(text,0); range.setEnd(text,2);
+                        const selection = window.getSelection();
+                        selection.removeAllRanges(); selection.addRange(range); updateSelectionAdd();
+                        click('selection-add');
+                        finish('addWord',[go,we],1,'We');
+                        selection.removeAllRanges(); updateSelectionAdd();
+
+                        click('word-delete');
+                        finish('deleteWord',null,-1,'We','failed');
+                        click('word-import');
+                        finish('importVocabulary',[go],-1,null);
+                        return matchedTexts('go').join('|')==='went|goes';
+                      } finally {
+                        window.chrome.webview.postMessage = originalSend;
+                        window.getSelection().removeAllRanges(); updateSelectionAdd();
+                        snapshot([go]);
+                      }
+                    })()
+                    """).GetBoolean());
                 Program.Check(window.FindName("ParagraphHost") is null);
             }
             finally
@@ -1354,7 +1419,8 @@ internal static class WebReaderChecks
             (async () => {
               const { getPlayback, isSeekDragging, renderPlayback, formatSeconds } = await import('https://readarticles.invalid/playback.js');
               const { matchVocabulary, positionSelectionAddButton, updateSelectionAdd,
-                selectionTracking, matchedTexts, refreshHighlights } = await import('https://readarticles.invalid/vocabulary.js');
+                selectionTracking, matchedTexts, refreshHighlights, updateVocabulary,
+                completeVocabularyRequest } = await import('https://readarticles.invalid/vocabulary.js');
               const { applyPaneWidth, getRightWidth } = await import('https://readarticles.invalid/layout.js');
               const { paintScriptProgress, scheduleScriptGeometry } = await import('https://readarticles.invalid/reading.js');
               return (

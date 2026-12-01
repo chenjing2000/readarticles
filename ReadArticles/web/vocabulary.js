@@ -63,7 +63,7 @@ export function completeVocabularyRequest(message) {
         selectedWord = vocabulary[index].word;
       }
     }
-    renderVocabulary(vocabulary);
+    updateSelectedRows();
     refreshHighlights(false);
   }
   // C# owns all user-visible operation notifications.
@@ -154,8 +154,8 @@ function renderVocabulary(words) {
   words.forEach((word, index) => {
     const row = element("article", "word-row");
     row.dataset.word = word.word;
-    if (selectedIndex === index)
-      row.classList.add("selected");
+    row.classList.toggle("selected", selectedIndex === index);
+    row.setAttribute("aria-pressed", String(selectedIndex === index));
     row.tabIndex = 0;
     row.setAttribute("role", "button");
     row.setAttribute("aria-label", "定位词汇 " + word.word);
@@ -321,14 +321,18 @@ export function refreshHighlights(recalculate) {
   scheduleHighlightGeometry();
 }
 
-function focusVocabulary(word, index) {
-  selectedWord = word;
-  selectedIndex = index;
-  for (const row of byId("vocabulary-list").querySelectorAll(".word-row")) {
-    const selected = ordinalFold(row.dataset.word ?? "") === ordinalFold(word);
+function updateSelectedRows() {
+  for (const [index, row] of Array.from(byId("vocabulary-list").children).entries()) {
+    const selected = index === selectedIndex;
     row.classList.toggle("selected", selected);
     row.setAttribute("aria-pressed", String(selected));
   }
+}
+
+function focusVocabulary(word, index) {
+  selectedWord = word;
+  selectedIndex = index;
+  updateSelectedRows();
   refreshHighlights(false);
   updateEditControls();
   const first = matches.find(match => ordinalFold(match.word) === ordinalFold(word));
