@@ -14,8 +14,8 @@ This index links to the **current** application contracts, developer guides, and
 | [Configuration](Configuration.md) | Settings, appearance, persistence and recovery |
 | [Vocabulary preparation](Vocabulary-Preparation.md) | Vocabulary JSON authoring and validation |
 | [Runtime logging](Logging.md) | Diagnostic events, retention and privacy |
-| [Testing and acceptance](Testing.md) | Core/UI/Full, fixtures and manual/published checks |
-| [Publishing](Publishing.md) | Portable release and protected replacement |
+| [Testing and acceptance](Testing.md) | Core/UI/Full, Workflow, fixtures, evidence and manual/published checks |
+| [Publishing](Publishing.md) | Portable release, protected replacement and executable identity |
 | [Test fixtures](../tests/TestData/README.md) | Fixed article and vocabulary fixtures |
 
 ## Skills

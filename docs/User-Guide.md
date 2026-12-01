@@ -13,7 +13,7 @@ The published application lives in `dist/ReadArticles/`. Distribute the portable
 .\dist\ReadArticles\ReadArticles.exe --library "C:\Libraries\English"
 ```
 
-Select the parent directory of marked book directories. Startup and folder selection show only a collapsed tree, not a previous passage or vocabulary. The interface currently mixes Chinese and English labels; this guide names controls by their function in English.
+Select the parent directory of marked book directories. Startup and folder selection show only a collapsed tree, not a previous passage or vocabulary. A failed library switch retains the previously committed reading workspace. Pending or failed startup library restoration does not replace the saved library selection. The interface currently mixes Chinese and English labels; this guide names controls by their function in English.
 
 ## Basic use
 
@@ -64,10 +64,11 @@ Use [Testing](Testing.md) for test and acceptance commands, [Publishing](Publish
 | Library has no books | Select the parent library; confirm `book.json` exists in each immediate child book directory |
 | An article is missing from the tree | Confirm readable, syntactically valid JSON with a top-level exact `filetype: "passage"`; collapse and re-expand its folder |
 | A leaf fails to open | Check the complete Passage schema, including title, sentence arrays and placeholders; a passage-tagged JSON can still fail full validation |
-| Script cannot be opened | Check the same-stem Script companion and timestamp format; correct the file and retry the music toggle |
+| Script cannot be opened | Check the same-stem Script companion and timestamp format; correct the file and retry the document/code reading-mode toggle |
 | Reader shows a native failure screen | Check WebView2 Evergreen Runtime and portable directory write permission; restart |
 | Words do not load automatically | Confirm the exact sibling `<title>.vocabulary.json` name, JSON structure; audio paths are inferred and old declarations are ignored |
-| Vocabulary is unreadable and cannot be overwritten | Repair the companion, then reopen the article; the reader protects damaged vocabulary from replacement |
+| Vocabulary is unreadable and cannot be overwritten | Repair the companion or restore access, then reopen the article; only a confirmed missing companion permits creating a new vocabulary |
+| Settings cannot be saved after a startup configuration warning | Resolve the file or directory access/version problem and restart; the session uses in-memory settings and cannot overwrite the unconfirmed disk configuration, even via Restore Defaults |
 | Saving reports an external edit | Reopen the article to load the current fingerprint before editing again |
 | Bottom play reports no audio | Place a decodable whole-article M4A, MP3 or WAV directly beside the Passage JSON; the player tries sorted candidates until one opens |
 | A different whole-article file plays | The player tries M4A, then MP3, then WAV; within each format it sorts filenames case-insensitively (ordinal tie-break) and uses the first file that opens. Keep one intended recording or rename deliberately |
@@ -84,4 +85,4 @@ For generated build folders, recovery EXEs and safe cleanup, see [Publishing](Pu
 
 Messages appear above the middle pane's playback bar. Informational and warning notices fade away after approximately five seconds, with the timer paused while hovered. Errors do not auto-expire. Each message has a close button; long messages can be expanded. At most three messages are visible, with additional messages queued until slots free up. A successful article or library switch clears the old context's notifications.
 
-Opening a library lists only books. Use the plus button to expand one level at a time; clicking folder text merely selects it. A folder may be expandable even when it contains no direct JSON file. Collapse and re-expand to refresh added, deleted or renamed files. Collapsing a directory does not unload the current passage or stop audio.
+Opening a library lists only books. Use the plus button to expand one level at a time; clicking folder text merely selects it. A folder may be expandable even when it contains no direct JSON file. Collapse and re-expand to refresh added, deleted or renamed files. Collapsing a directory does not unload the current passage or stop audio. An incomplete directory scan warns and retains the previous successful directory snapshot where available; collapse and re-expand to retry. See [Library Layout](Library-Layout.md) for the difference between a directory scan, a library switch and explicit library refresh.

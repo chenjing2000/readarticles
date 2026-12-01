@@ -55,4 +55,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Test-PublishedAp
 
 `Test-PublishedApp.ps1` tests a copied executable from a directory with spaces and a different working directory, checks that `userdata/config/settings.json` is created inside the renamed executable directory, and checks the native missing-.NET instructions. See [Testing](Testing.md) for CI Core/Workflow coverage and local Full, PublishedApp and manual acceptance requirements.
 
+For release evidence, record the exact source commit, application subtree, clean worktree, and SHA-256 of the final executable. For example, after publishing and again after PublishedApp:
+
+```powershell
+Get-FileHash -LiteralPath .\dist\ReadArticles\ReadArticles.exe -Algorithm SHA256
+```
+
+The same executable must retain its hash throughout PublishedApp validation. Equal Git source trees across different commits/builds do not imply identical executable hashes; record the newly built artifact and validate it rather than treating a hash difference alone as a source change. Do not replace or delete the last verified recovery EXE while resolving a discrepancy. For an accepted documentation-only update, synchronize the documentation without rebuilding a verified EXE unnecessarily.
+
 The Portable profile puts intermediate compiled output under `ReadArticles/obj/publish-build/`. Normal build/test commands can also create bin/obj caches. The `dist/` directory is local build output and is not committed; never remove its userdata or only verified recovery EXE when cleaning caches. The project does not automatically install .NET, create an installer, or update itself online.

@@ -19,12 +19,13 @@ From the repository root on Windows with an SDK compatible with [global.json](gl
 ```powershell
 dotnet build ReadArticles -c Release
 .\tools\Test.ps1 -Suite Full
+.\tools\Test-Workflow.ps1
 # Close the running application before publishing.
 .\tools\Publish.ps1
 .\tools\Test-PublishedApp.ps1
 ```
 
-Follow [Testing](docs/Testing.md) and [Publishing](docs/Publishing.md) for isolated fixtures, other test suites, manual acceptance and recovery safeguards.
+Run the checks sequentially on an interactive Windows desktop, with no other ReadArticles instance running. Stop on a failed or skipped required check. Follow [Testing](docs/Testing.md) and [Publishing](docs/Publishing.md) for isolated fixtures, process-scoped execution-policy bypass, manual acceptance, executable identity and recovery safeguards. The [current handoff](docs/HANDOFF.md) records the accepted baseline; do not copy historical test counts into a new acceptance report.
 
 ## Repository structure
 

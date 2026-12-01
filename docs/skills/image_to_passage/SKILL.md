@@ -12,7 +12,7 @@ Convert English reading images into reader-compatible passage content and option
 - required `<filename>.json` with `filetype: "passage"`;
 - optional `<filename>.exercise.json` with `filetype: "exercise"`, for external authoring only.
 
-The current ReadArticles reader skips `.exercise.json` files during navigation and does not load, display, answer, or grade them. The conventions below describe optional preparation output, not implemented exercise support.
+The current ReadArticles reader lists only direct JSON objects with exact `filetype: "passage"` during directory expansion; an exercise companion with `filetype: "exercise"` is therefore not a passage leaf. The reader does not load, display, answer, or grade exercises. The conventions below describe optional preparation output, not implemented exercise support.
 
 Use the images as the source of truth. Preserve article and question text faithfully. Do not mix Exercise text into the Passage body.
 
